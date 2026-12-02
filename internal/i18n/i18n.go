@@ -4,24 +4,30 @@
 // tout ce que la fenêtre, le menu et les notifications affichent passe par T.
 //
 // Ajouter une langue : un fichier textes_<code>.go (mêmes clés que textes_en.go,
-// mêmes verbes de format dans le même ordre), une ligne dans langues, et pour le
-// sélecteur de la fenêtre une constante Langue<XX> en fin de liste et une ligne dans
-// zonesLangue (internal/vue), plus son identifiant dans le case du sélecteur de
-// Window.activer (internal/winui). TestSelecteurDeLangue échoue si zonesLangue
-// oublie une langue. Une clé absente d'une langue s'affiche en anglais.
+// mêmes verbes de format pour chaque argument) et une ligne dans langues. Le
+// sélecteur de la fenêtre et le menu de l'icône listent la table : rien d'autre à
+// déclarer. Une clé absente d'une langue s'affiche en anglais.
 package i18n
 
 import (
 	"fmt"
+	"strings"
 	"sync/atomic"
 )
 
 type Lang string
 
+// Codes enregistrés dans config.toml : ceux du site (src/i18n/locales.ts).
 const (
 	FR Lang = "fr"
 	EN Lang = "en"
 	KO Lang = "ko"
+	ES Lang = "es"
+	PT Lang = "pt-BR"
+	IT Lang = "it"
+	DE Lang = "de"
+	RU Lang = "ru"
+	ZH Lang = "zh-CN"
 )
 
 // langue : une ligne de la table des langues.
@@ -32,10 +38,17 @@ type langue struct {
 	textes map[string]string // clé → texte ; clé absente = anglais
 }
 
-// langues : dans l'ordre de la liste de choix. L'anglais sert de repli.
+// langues : dans l'ordre de la liste de choix, celui du menu des langues du site
+// (rc.18 : les neuf langues du site). L'anglais sert de repli.
 var langues = []langue{
-	{FR, "Français", "FR", fr},
 	{EN, "English", "EN", en},
+	{FR, "Français", "FR", fr},
+	{ES, "Español", "ES", es},
+	{PT, "Português", "PT", ptBR},
+	{IT, "Italiano", "IT", it},
+	{DE, "Deutsch", "DE", de},
+	{RU, "Русский", "RU", ru},
+	{ZH, "简体中文", "中文", zhCN},
 	{KO, "한국어", "한국어", ko},
 }
 
@@ -72,14 +85,34 @@ func Set(l Lang) {
 
 func Get() Lang { return cur.Load().(Lang) }
 
-// Choisie : la langue du réglage si elle est valide, sinon l'anglais (0.6.0 : la
-// fenêtre, le menu et les notifications démarrent en anglais tant qu'aucune langue
-// n'a été choisie ; le journal et la ligne de commande restent en français).
-func Choisie(reglage string) Lang {
+// Choisie : la langue du réglage si elle est valide ; sinon (rc.18) la première
+// langue d'affichage de Windows que le Companion connaît (systeme, dans l'ordre de
+// préférence de Windows), sinon l'anglais. Le journal et la ligne de commande
+// restent en français.
+func Choisie(reglage string, systeme ...string) Lang {
 	if l, ok := Parse(reglage); ok {
 		return l
 	}
+	for _, tag := range systeme {
+		if l, ok := DepuisSysteme(tag); ok {
+			return l
+		}
+	}
 	return EN
+}
+
+// DepuisSysteme : la langue du Companion pour une étiquette de langue Windows
+// (« de-DE », « pt-PT », « zh-Hans-CN »…). Toute variante d'une langue de la table
+// donne cette langue : le portugais donne pt-BR et tout chinois zh-CN, seules
+// variantes du site.
+func DepuisSysteme(tag string) (Lang, bool) {
+	base, _, _ := strings.Cut(strings.ToLower(strings.TrimSpace(strings.ReplaceAll(tag, "_", "-"))), "-")
+	for _, l := range Toutes {
+		if b, _, _ := strings.Cut(strings.ToLower(string(l)), "-"); b == base && base != "" {
+			return l, true
+		}
+	}
+	return "", false
 }
 
 // texte : le texte de la clé dans la langue l, sinon en anglais.

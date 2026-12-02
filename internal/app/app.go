@@ -35,7 +35,7 @@ import (
 )
 
 const (
-	Version = "0.10.0-rc.17"
+	Version = "0.10.0-rc.18"
 	Nom     = "forever-pulse-companion"
 )
 

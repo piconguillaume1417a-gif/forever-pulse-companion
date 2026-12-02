@@ -62,7 +62,7 @@ func TestMemesVerbesQueLeFrancais(t *testing.T) {
 }
 
 func TestTableDesLangues(t *testing.T) {
-	if len(Toutes) != len(langues) || Toutes[0] != FR || Toutes[1] != EN {
+	if len(Toutes) != 9 || len(Toutes) != len(langues) || Toutes[0] != EN || Toutes[1] != FR {
 		t.Fatal("ordre de la liste de choix :", Toutes)
 	}
 	vus := map[Lang]bool{}
@@ -75,7 +75,7 @@ func TestTableDesLangues(t *testing.T) {
 			t.Errorf("%s : Parse/Nom/Court", g.code)
 		}
 	}
-	if Nom("de") != "English" || Court("de") != "EN" {
+	if Nom("xx") != "English" || Court("xx") != "EN" {
 		t.Error("langue inconnue : nom anglais attendu")
 	}
 }
@@ -86,7 +86,7 @@ func TestChoixEtRepli(t *testing.T) {
 	if T("btn.quit") != "Quit" || T("st.pending", 3) != "3 batches waiting to be sent" {
 		t.Fatal(T("btn.quit"), T("st.pending", 3))
 	}
-	Set("de") // inconnue : ignorée
+	Set("xx") // inconnue : ignorée
 	if Get() != EN {
 		t.Fatal(Get())
 	}
@@ -118,18 +118,65 @@ func TestRepliAnglais(t *testing.T) {
 	}
 }
 
-// Le réglage enregistré (config.toml) est lu à l'identique : « fr » et « en » des
-// versions précédentes ; vide ou inconnu = anglais.
+// Le réglage enregistré (config.toml) est lu à l'identique : « fr », « en », « ko »
+// des versions précédentes, puis les codes du site ; vide ou inconnu sans langue
+// Windows connue = anglais.
 func TestReglageExistant(t *testing.T) {
-	if string(FR) != "fr" || string(EN) != "en" {
+	if string(FR) != "fr" || string(EN) != "en" || string(KO) != "ko" || string(PT) != "pt-BR" || string(ZH) != "zh-CN" {
 		t.Fatal("codes enregistrés modifiés")
 	}
-	if Choisie("en") != EN || Choisie("fr") != FR {
-		t.Fatal("réglage non respecté")
+	for _, l := range Toutes {
+		if Choisie(string(l), "ru-RU") != l {
+			t.Errorf("réglage %s non respecté", l)
+		}
 	}
-	for _, v := range []string{"", "de", "FR", "fr-FR", "english", " fr"} {
+	for _, v := range []string{"", "xx", "FR", "fr-FR", "english", " fr", "pt"} {
 		if Choisie(v) != EN {
 			t.Errorf("%q : sans réglage valide, l'interface doit démarrer en anglais", v)
+		}
+	}
+}
+
+// Sans réglage, la langue d'affichage de Windows choisit la langue (rc.18).
+func TestLangueDeWindows(t *testing.T) {
+	cas := map[string]Lang{
+		"de-DE": DE, "de-AT": DE, "fr-CA": FR, "es-MX": ES, "pt-PT": PT, "pt-BR": PT, "it-IT": IT,
+		"ru-RU": RU, "zh-CN": ZH, "zh-Hans-SG": ZH, "zh-TW": ZH, "ko-KR": KO, "en-GB": EN, "EN_us": EN,
+	}
+	for tag, attendue := range cas {
+		if l, ok := DepuisSysteme(tag); !ok || l != attendue {
+			t.Errorf("%s : %q", tag, l)
+		}
+		if Choisie("", tag) != attendue {
+			t.Errorf("Choisie(\"\", %s)", tag)
+		}
+	}
+	for _, tag := range []string{"", "ja-JP", "nl-NL", "-", "pl"} {
+		if _, ok := DepuisSysteme(tag); ok {
+			t.Errorf("%q reconnue", tag)
+		}
+	}
+	// Première langue connue dans l'ordre de Windows ; le réglage passe avant.
+	if Choisie("", "ja-JP", "nl-NL", "it-IT", "de-DE") != IT || Choisie("", "ja-JP") != EN || Choisie("ko", "de-DE") != KO {
+		t.Error("ordre de préférence de Windows")
+	}
+}
+
+// Hors de l'anglais, les dates sont numériques (Go ne traduit pas les mois), et
+// un séparateur de milliers d'un seul caractère.
+func TestFormatsParLangue(t *testing.T) {
+	defer Set(FR)
+	d := time.Date(2026, 9, 18, 15, 4, 0, 0, time.UTC)
+	for _, l := range Toutes {
+		Set(l)
+		for _, k := range []string{"fmt.date", "fmt.datetime", "fmt.time"} {
+			g := d.Format(T(k))
+			if l != EN && strings.ContainsAny(g, "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ") || !strings.Contains(g, "18") && k != "fmt.time" {
+				t.Errorf("%s/%s : %q", l, k, g)
+			}
+		}
+		if n := len([]rune(T("fmt.thousands"))); n != 1 {
+			t.Errorf("%s : séparateur %q", l, T("fmt.thousands"))
 		}
 	}
 }

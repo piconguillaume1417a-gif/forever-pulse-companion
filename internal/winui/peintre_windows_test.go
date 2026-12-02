@@ -148,7 +148,7 @@ func TestApercuGDI(t *testing.T) {
 			m.Code, m.Message = "allsent", i18n.T("st.allsent")
 			m.DossierEtat = vue.DossierAbsent
 			return m
-		}, vue.Interaction{Survol: vue.LangueKO, Appui: -1, Focus: -1}},
+		}, vue.Interaction{Survol: vue.Langue, Appui: -1, Focus: -1}},
 		{"ko-06-sans-lua-hdv-sombre", i18n.KO, vue.Sombre(), func() vue.Modele {
 			m := base()
 			m.Couleur, m.Code, m.Message = 1, "pending", i18n.T("st.auctionpending", 2994)
@@ -174,7 +174,6 @@ func TestApercuGDI(t *testing.T) {
 			m.Pret, m.Portees, m.Demarrage = false, nil, false
 			return m
 		}, aucune},
-		// Le sélecteur à trois cases dans les deux autres langues.
 		{"fr-01-tout-envoye-clair", i18n.FR, vue.Clair(), func() vue.Modele {
 			m := base()
 			m.Code, m.Message = "allsent", i18n.T("st.allsent")
@@ -184,7 +183,32 @@ func TestApercuGDI(t *testing.T) {
 			m := base()
 			m.Code, m.Message = "allsent", i18n.T("st.allsent")
 			return m
-		}, vue.Interaction{Survol: vue.LangueKO, Appui: -1, Focus: -1}},
+		}, vue.Interaction{Survol: vue.Langue, Appui: -1, Focus: -1}},
+	}
+	// rc.18 : chaque langue, liste de neuf périmètres repliée puis dépliée (survol de
+	// « Tout afficher » / « Afficher moins »), et liste qui défile.
+	for _, l := range i18n.Toutes {
+		neuf := func() vue.Modele {
+			m := base()
+			m.Code, m.Message = "allsent", i18n.T("st.allsent")
+			for i := 0; i < 7; i++ {
+				m.Portees = append(m.Portees, vue.Portee{Nom: fmt.Sprintf("46%02d-PVE-Horde", 20+i), Total: 1234 * (i + 1), Depuis: jour(20)})
+			}
+			return m
+		}
+		survolBas := vue.Interaction{Survol: vue.Autres, Appui: -1, Focus: -1}
+		scenes = append(scenes,
+			scene{"rc18-" + string(l) + "-1-repliee", l, vue.Clair(), neuf, survolBas},
+			scene{"rc18-" + string(l) + "-2-depliee", l, vue.Sombre(), func() vue.Modele {
+				m := neuf()
+				m.PorteesOuvertes = true
+				return m
+			}, survolBas},
+			scene{"rc18-" + string(l) + "-3-defile", l, vue.Clair(), func() vue.Modele {
+				m := neuf()
+				m.PorteesOuvertes, m.PorteesMax, m.PorteesDebut = true, 6, 2
+				return m
+			}, vue.Interaction{Survol: vue.Langue, Appui: -1, Focus: -1}})
 	}
 	for _, dpi := range []int{96, 144} {
 		for _, s := range scenes {
@@ -274,7 +298,7 @@ func TestLignesEntieresAChaqueEchelle(t *testing.T) {
 					if o.Genre != vue.OpTexte || !o.Lignes {
 						continue
 					}
-					h := p.police(clePolice{taille: o.Taille, gras: o.Gras, coreen: policeCoreenne(o)})
+					h := p.police(clePour(o))
 					old, _, _ := pSelectObject.Call(dc, h)
 					texte := o.Texte
 					largeur := p.d(o.R.X+o.R.W) - p.d(o.R.X)
@@ -358,6 +382,97 @@ func TestCouperGardeLesBlancs(t *testing.T) {
 	for _, ligne := range strings.Split(etroit, "\n") {
 		if strings.HasPrefix(ligne, "지금") || strings.HasPrefix(ligne, "바로") {
 			t.Errorf("coupure sur un espace insécable : %q", etroit)
+		}
+	}
+}
+
+// Dans chaque langue et à chaque échelle de Windows, chaque libellé d'une ligne tient
+// dans sa case, mesuré avec la vraie police (rc.18 : neuf langues). Seuls les textes
+// de données (message d'état, chemin, nom de périmètre, compte) peuvent finir en « … ».
+func TestLibellesEntiersGDI(t *testing.T) {
+	runtime.LockOSThread()
+	defer runtime.UnlockOSThread()
+	defer i18n.Set(i18n.FR)
+	dc, _, _ := pCreateCompatDCTst.Call(0)
+	if dc == 0 {
+		t.Skip("pas de contexte GDI")
+	}
+	defer pDeleteDC.Call(dc)
+	var neuf []vue.Portee
+	for i := 0; i < 9; i++ {
+		neuf = append(neuf, vue.Portee{Nom: fmt.Sprintf("EU-%d", i), Total: 123456, Depuis: "18/09/2026"})
+	}
+	for _, l := range i18n.Toutes {
+		i18n.Set(l)
+		date := time.Date(2026, 9, 18, 15, 4, 0, 0, time.UTC).Format(i18n.T("fmt.date"))
+		for i := range neuf {
+			neuf[i].Depuis = date
+		}
+		modeles := []vue.Modele{
+			{Pret: false},
+			{Pret: true, Code: "allsent", Message: "m", Envoyes: 123456, Attente: 12345, Refuses: 1234, Portees: neuf, Dossier: "D:/WoW", DossierEtat: vue.DossierPret},
+			{Pret: true, Code: "notoken", Message: "m", Portees: neuf, PorteesOuvertes: true, PorteesMax: 6, PorteesDebut: 2, DossierEtat: vue.DossierAbsent},
+			{Pret: true, Code: "pending", Message: "m", Portees: neuf[:2], DossierEtat: vue.DossierSansLua, Auctions: true, AuctionSent: 5000, AuctionPending: 2994, AuctionUnproven: 31},
+		}
+		donnees := map[string]bool{"m": true, "D:/WoW": true, "—": true, "Forever Pulse Companion": true}
+		for _, p := range neuf {
+			donnees[p.Nom] = true
+		}
+		for _, dpi := range []int{96, 120, 144, 192} {
+			p := nouveauPeintre(dpi)
+			for _, m := range modeles {
+				ops, _, _, _ := vue.Construire(m, vue.Interaction{Survol: -1, Appui: -1, Focus: -1}, vue.Clair())
+				for _, o := range ops {
+					if o.Genre != vue.OpTexte || o.Lignes || donnees[o.Texte] || strings.HasPrefix(o.Texte, "v0") {
+						continue
+					}
+					old, _, _ := pSelectObject.Call(dc, p.police(clePour(o)))
+					s, _ := windows.UTF16FromString(o.Texte)
+					var taille struct{ CX, CY int32 }
+					pGetTextExtent.Call(dc, uintptr(unsafe.Pointer(&s[0])), uintptr(len(s)-1), uintptr(unsafe.Pointer(&taille)))
+					pSelectObject.Call(dc, old)
+					if dispo := p.d(o.R.X+o.R.W) - p.d(o.R.X); int(taille.CX) > dispo {
+						t.Errorf("%s %d ppp : %q demande %d px, case de %d px", l, dpi, o.Texte, taille.CX, dispo)
+					}
+				}
+			}
+			p.liberer()
+		}
+	}
+}
+
+// Microsoft YaHei UI seulement pour les idéogrammes de l'interface chinoise ; elle
+// est bien installée et c'est elle que GDI choisit.
+func TestPoliceChinoise(t *testing.T) {
+	defer i18n.Set(i18n.FR)
+	zh := vue.Op{Genre: vue.OpTexte, Texte: "简体中文", Taille: 12}
+	for _, l := range i18n.Toutes {
+		i18n.Set(l)
+		if policeChinoise(zh) != (l == i18n.ZH) || policeChinoise(vue.Op{Genre: vue.OpTexte, Texte: "Send"}) {
+			t.Errorf("%s : choix de police chinoise", l)
+		}
+	}
+	dc, _, _ := pCreateCompatDCTst.Call(0)
+	if dc == 0 {
+		t.Skip("pas de contexte GDI")
+	}
+	defer pDeleteDC.Call(dc)
+	p := nouveauPeintre(96)
+	defer p.liberer()
+	i18n.Set(i18n.ZH)
+	old, _, _ := pSelectObject.Call(dc, p.police(clePour(zh)))
+	var face [64]uint16
+	pGetTextFace.Call(dc, uintptr(len(face)), uintptr(unsafe.Pointer(&face[0])))
+	s, _ := windows.UTF16FromString(zh.Texte)
+	idx := make([]uint16, len(s))
+	pGetGlyphIndices.Call(dc, uintptr(unsafe.Pointer(&s[0])), uintptr(len(s)-1), uintptr(unsafe.Pointer(&idx[0])), 1 /*GGI_MARK_NONEXISTING_GLYPHS*/)
+	pSelectObject.Call(dc, old)
+	if got := windowsString(face[:]); got != "Microsoft YaHei UI" {
+		t.Fatalf("police %q", got)
+	}
+	for i, g := range idx[:len(s)-1] {
+		if g == 0xFFFF {
+			t.Errorf("idéogramme %d sans glyphe", i)
 		}
 	}
 }

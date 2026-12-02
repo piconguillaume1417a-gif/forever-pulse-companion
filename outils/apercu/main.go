@@ -81,7 +81,7 @@ func main() {
 				m.Portees = append(m.Portees, vue.Portee{Nom: "4620-PVE-Horde", Total: 1234 * (i + 1), Depuis: "Sep 20, 2026"})
 			}
 			return m
-		}, vue.Interaction{Survol: vue.LangueFR}},
+		}, vue.Interaction{Survol: vue.Langue}},
 	}
 	if len(os.Args) > 1 { // image du logo, pour le rendu
 		if f, err := os.Create(os.Args[1]); err == nil {

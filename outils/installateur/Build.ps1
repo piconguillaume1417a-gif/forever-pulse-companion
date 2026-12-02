@@ -225,7 +225,7 @@ internal static class PackageInfo {
 "@
 $metadataPath = Join-Path $work 'PackageInfo.cs'
 [IO.File]::WriteAllText($metadataPath,$metadata,[Text.Encoding]::UTF8)
-& $csc /nologo /target:winexe /platform:x64 /optimize+ /warnaserror+ /utf8output "/out:$setupPath" "/win32manifest:$PSScriptRoot\setup.manifest" "/win32icon:$PSScriptRoot\setup.ico" /reference:System.Windows.Forms.dll /reference:System.Drawing.dll "/resource:$msiPath,companion.msi" "/resource:$repo\internal\icone\forever.png,logo.png" "$PSScriptRoot\Setup.cs" "$PSScriptRoot\InspectMsi.cs" $metadataPath
+& $csc /nologo /target:winexe /platform:x64 /optimize+ /warnaserror+ /utf8output "/out:$setupPath" "/win32manifest:$PSScriptRoot\setup.manifest" "/win32icon:$PSScriptRoot\setup.ico" /reference:System.Windows.Forms.dll /reference:System.Drawing.dll "/resource:$msiPath,companion.msi" "/resource:$repo\internal\icone\forever.png,logo.png" "$PSScriptRoot\Setup.cs" "$PSScriptRoot\SetupTexts.cs" "$PSScriptRoot\InspectMsi.cs" $metadataPath
 if ($LASTEXITCODE -ne 0) { throw "csc: $LASTEXITCODE" }
 Write-Output "Version: $display (MSI $msiVersion, ProductCode $productCode)"
 Write-Output "Created: $setupPath"

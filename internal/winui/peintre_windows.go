@@ -68,8 +68,8 @@ func bgr(c vue.Couleur) uintptr {
 }
 
 type clePolice struct {
-	taille                    int
-	gras, sou, glyphe, coreen bool
+	taille                             int
+	gras, sou, glyphe, coreen, chinois bool
 }
 
 type peintre struct {
@@ -126,6 +126,15 @@ func (p *peintre) police(k clePolice) uintptr {
 	// (malgunbd) ; Segoe UI n'a pas de hangul.
 	if k.coreen {
 		face = "Malgun Gothic"
+		if k.gras {
+			poids = 700
+		}
+	}
+	// Interface chinoise (rc.18) : Microsoft YaHei UI (livrée avec Windows), en gras
+	// 700 (msyhbd). Sans elle, le repli de Segoe UI dessinerait les idéogrammes avec
+	// des formes japonaises (Meiryo passe avant YaHei dans FontLink).
+	if k.chinois {
+		face = "Microsoft YaHei UI"
 		if k.gras {
 			poids = 700
 		}
@@ -275,8 +284,20 @@ func policeCoreenne(o vue.Op) bool {
 	return o.Genre != vue.OpGlyphe && i18n.Get() == i18n.KO && vue.Coreen(o.Texte)
 }
 
+// policeChinoise : Microsoft YaHei UI seulement pour un texte en idéogrammes d'une
+// interface en chinois ; ailleurs, même règle que policeCoreenne.
+func policeChinoise(o vue.Op) bool {
+	return o.Genre != vue.OpGlyphe && i18n.Get() == i18n.ZH && vue.Chinois(o.Texte)
+}
+
+// clePour : la police d'une opération de texte ou de glyphe.
+func clePour(o vue.Op) clePolice {
+	return clePolice{taille: o.Taille, gras: o.Gras, sou: o.Souligne, glyphe: o.Genre == vue.OpGlyphe,
+		coreen: policeCoreenne(o), chinois: policeChinoise(o)}
+}
+
 func (p *peintre) texte(hdc uintptr, o vue.Op) {
-	h := p.police(clePolice{taille: o.Taille, gras: o.Gras, sou: o.Souligne, glyphe: o.Genre == vue.OpGlyphe, coreen: policeCoreenne(o)})
+	h := p.police(clePour(o))
 	old, _, _ := pSelectObject.Call(hdc, h)
 	pSetTextColor.Call(hdc, bgr(o.Couleur))
 	rc := struct{ L, T, R, B int32 }{int32(p.d(o.R.X)), int32(p.d(o.R.Y)), int32(p.d(o.R.X + o.R.W)), int32(p.d(o.R.Y + o.R.H))}

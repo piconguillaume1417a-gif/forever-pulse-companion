@@ -111,7 +111,7 @@ internal static class TestLayout
                     window.ClientSize = new Size((int)(width * scale), (int)(480 * scale));
                     // The font family is the one Setup.cs chose for this language (never forced here);
                     // English name, since FontFamily.Name follows the UI culture (맑은 고딕).
-                    Require(window.Font.FontFamily.GetName(1033) == (args[1] == "ko-KR" ? "Malgun Gothic" : "Segoe UI"),
+                    Require(window.Font.FontFamily.GetName(1033) == (args[1] == "ko-KR" ? "Malgun Gothic" : args[1] == "zh-CN" ? "Microsoft YaHei UI" : "Segoe UI"),
                         "Unexpected setup font: " + window.Font.FontFamily.GetName(1033));
                     window.Font = new Font(window.Font.FontFamily, fontSize);
                     TextBox path = FindPath(window);
@@ -152,11 +152,12 @@ internal static class TestLayout
                     }
                     // Status text changes must resize its row rather than overlap the next one.
                     Label status = (Label)windowType.GetField("status", BindingFlags.Instance | BindingFlags.NonPublic).GetValue(window);
-                    status.Text = args[1] == "fr-FR"
-                        ? "Installation terminée. Cliquez sur Ouvrir pour lancer la version 0.10.0-rc.6, ou sur Fermer pour la lancer plus tard."
-                        : args[1] == "ko-KR"
-                        ? "설치가 완료되었습니다(버전 0.10.0-rc.6). 지금 실행하려면 “열기”, 나중에 실행하려면 “닫기”를 클릭하세요."
-                        : "Setup complete. Click Open to start version 0.10.0-rc.6, or Close to start it later.";
+                    // The completion message as Setup.cs builds it, in the language under test (rc.18).
+                    MethodInfo tr = setup.GetType("Program", true).GetMethod("T", BindingFlags.Static | BindingFlags.NonPublic);
+                    status.Text = (string)tr.Invoke(null, new object[] { "Installation terminée. Cliquez sur Ouvrir pour lancer la version ", "Setup complete. Click Open to start version ", "설치가 완료되었습니다(버전 " })
+                        + "0.10.0-rc.6"
+                        + (string)tr.Invoke(null, new object[] { ", ou sur Fermer pour la lancer plus tard.", ", or Close to start it later.", "). 지금 실행하려면 “열기”, 나중에 실행하려면 “닫기”를 클릭하세요." });
+                    Require(args[1].StartsWith("en") || !status.Text.StartsWith("Setup complete"), "Completion message not translated");
                     window.PerformLayout();
                     Application.DoEvents();
                     CheckText(window);

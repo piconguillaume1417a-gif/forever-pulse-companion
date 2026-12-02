@@ -18,11 +18,21 @@ using System.Windows.Forms;
 
 internal static class Program
 {
-    // French or Korean when Windows is in that language, English otherwise (0.10.0; Korean added with the Korean Companion).
+    // The language of Windows when the website offers it (rc.18: the nine website languages;
+    // French and Korean inline, the others in SetupTexts.cs), English otherwise.
     internal static readonly string Language = CultureInfo.CurrentUICulture.TwoLetterISOLanguageName;
     internal static readonly bool French = Language == "fr";
     internal static readonly bool Korean = Language == "ko";
-    internal static string T(string fr, string en, string ko) { return French ? fr : Korean ? ko : en; }
+    internal static readonly bool Chinese = Language == "zh";
+    internal static string T(string fr, string en, string ko)
+    {
+        if (French) return fr;
+        if (Korean) return ko;
+        System.Collections.Generic.Dictionary<string, string> texts;
+        string text;
+        if (SetupTexts.ByLanguage.TryGetValue(Language, out texts) && texts.TryGetValue(en, out text)) return text;
+        return en;
+    }
 
     [DllImport("user32.dll", CharSet = CharSet.Unicode)]
     internal static extern IntPtr FindWindow(string className, string title);
@@ -230,8 +240,9 @@ internal sealed class SetupWindow : Form
         AutoScaleDimensions = new SizeF(96F, 96F);
         AutoScaleMode = AutoScaleMode.Dpi;
         ClientSize = new Size(650, 540);
-        // Korean: Malgun Gothic, shipped with Windows (Segoe UI has no hangul).
-        Font = new Font(Program.Korean ? "Malgun Gothic" : "Segoe UI", 10);
+        // Korean: Malgun Gothic, shipped with Windows (Segoe UI has no hangul). Chinese:
+        // Microsoft YaHei UI (Segoe UI would fall back to Japanese glyph shapes).
+        Font = new Font(Program.Korean ? "Malgun Gothic" : Program.Chinese ? "Microsoft YaHei UI" : "Segoe UI", 10);
         MinimumSize = new Size(550, 480);
         FormBorderStyle = FormBorderStyle.Sizable;
         StartPosition = FormStartPosition.CenterScreen;
