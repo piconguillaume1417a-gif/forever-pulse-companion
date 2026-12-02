@@ -53,6 +53,9 @@ var (
 	pGetClientRect    = user32.NewProc("GetClientRect")
 	pGetWindowRect    = user32.NewProc("GetWindowRect")
 	pSetWindowPos     = user32.NewProc("SetWindowPos")
+	pClientToScreen   = user32.NewProc("ClientToScreen")
+	pScreenToClient   = user32.NewProc("ScreenToClient")
+	pCheckMenuRadio   = user32.NewProc("CheckMenuRadioItem")
 	pSetCapture       = user32.NewProc("SetCapture")
 	pReleaseCapture   = user32.NewProc("ReleaseCapture")
 	pTrackMouseEvent  = user32.NewProc("TrackMouseEvent")
@@ -119,6 +122,13 @@ const (
 	swpNoZOrder    = 0x4
 	swpNoActivate  = 0x10
 	spiGetWorkArea = 0x30
+	wmMouseWheel   = 0x020A
+	vkPrior        = 0x21 // Page précédente
+	vkNext         = 0x22 // Page suivante
+	tpmLeftAlign   = 0x0000
+	tpmTopAlign    = 0x0000
+	mfPopup        = 0x0010
+	mfByCommand    = 0x0000
 
 	ttsAlwaysTip   = 0x01
 	ttsNoPrefix    = 0x02
@@ -171,7 +181,7 @@ type Window struct {
 
 	OnCommand func(id int)       // appelé dans un fil à part
 	OnToggle  func(checked bool) // interrupteur « Lancer au démarrage »
-	OnLangue  func(l i18n.Lang)  // FR / EN
+	OnLangue  func(l i18n.Lang)  // sélecteur de langue (liste des langues de i18n.Toutes)
 }
 
 var currentWindow *Window
@@ -250,6 +260,7 @@ func coinHorloge(ww, wh int) (int, int) {
 
 func (w *Window) creer() bool {
 	w.mu.Lock()
+	w.limiterListe()
 	height := vue.HauteurModele(w.modele)
 	w.mu.Unlock()
 	w.hauteurC = height
@@ -447,14 +458,20 @@ func (w *Window) activer(id int) {
 		if w.OnToggle != nil {
 			go w.OnToggle(on)
 		}
-	case vue.LangueFR, vue.LangueEN:
-		l := i18n.FR
-		if id == vue.LangueEN {
-			l = i18n.EN
-		}
-		if l != i18n.Get() && w.OnLangue != nil {
+	case vue.Langue:
+		if l, ok := w.menuLangues(); ok && l != i18n.Get() && w.OnLangue != nil {
 			go w.OnLangue(l)
 		}
+	case vue.Autres:
+		// « Tout afficher » / « Afficher moins » : état de la fenêtre seulement.
+		w.mu.Lock()
+		w.modele.PorteesOuvertes = !w.modele.PorteesOuvertes
+		w.modele.PorteesDebut = 0
+		w.mu.Unlock()
+		if h := w.hwnd.Load(); h != 0 {
+			w.ajusterHauteur(h)
+		}
+		w.invalider()
 	default:
 		if w.OnCommand == nil {
 			return
@@ -551,8 +568,27 @@ func windowProc(hwnd, m, wparam, lparam uintptr) uintptr {
 			pSetCursor.Call(h)
 			return 1
 		}
+	case wmMouseWheel:
+		// Molette sur la liste dépliée des périmètres : une ligne par cran.
+		pt := struct{ X, Y int32 }{int32(loword(lparam)), int32(hiword(lparam))}
+		pScreenToClient.Call(hwnd, uintptr(unsafe.Pointer(&pt)))
+		if w.surListe(int(pt.X), int(pt.Y)) {
+			delta := hiword(wparam)
+			pas := -delta / 120
+			if pas == 0 && delta != 0 { // pavé tactile : crans fins
+				pas = map[bool]int{true: -1, false: 1}[delta > 0]
+			}
+			w.defiler(pas)
+			return 0
+		}
 	case wmKeyDown:
 		switch wparam {
+		case vkPrior, vkNext:
+			pas := 5
+			if wparam == vkPrior {
+				pas = -5
+			}
+			w.defiler(pas)
 		case vkTab:
 			if touche(vkShift) {
 				w.deplacerFocus(-1)
@@ -611,9 +647,81 @@ func windowProc(hwnd, m, wparam, lparam uintptr) uintptr {
 	return r
 }
 
-// ajusterHauteur : la carte du cumul grandit avec le nombre de périmètres.
+// surListe : le point (pixels de la zone cliente) est sur la liste des périmètres.
+func (w *Window) surListe(x, y int) bool {
+	lx, ly := x*96/w.dpi, y*96/w.dpi
+	for _, z := range w.zones {
+		if (z.ID == vue.ListePortees || z.ID == vue.Autres) && z.R.Contient(lx, ly) {
+			return true
+		}
+	}
+	return false
+}
+
+// defiler : fait défiler la liste dépliée des périmètres de pas lignes.
+func (w *Window) defiler(pas int) {
+	w.mu.Lock()
+	avant := w.modele.PorteesDebut
+	if w.modele.PorteesOuvertes {
+		w.modele.PorteesDebut = w.modele.DefilerPortees(pas)
+	}
+	change := w.modele.PorteesDebut != avant
+	w.mu.Unlock()
+	if change {
+		w.invalider()
+	}
+}
+
+// menuLangues : la liste de toutes les langues, chacune écrite dans sa propre
+// langue, ouverte sous le bouton du sélecteur ; la langue choisie est cochée.
+func (w *Window) menuLangues() (i18n.Lang, bool) {
+	h := w.hwnd.Load()
+	if h == 0 {
+		return "", false
+	}
+	var r vue.Rect
+	for _, z := range w.zones {
+		if z.ID == vue.Langue {
+			r = z.R
+		}
+	}
+	hm, _, _ := pCreatePopupMenu.Call()
+	if hm == 0 {
+		return "", false
+	}
+	defer pDestroyMenu.Call(hm)
+	for i, l := range i18n.Toutes {
+		label, _ := windows.UTF16PtrFromString(i18n.Nom(l))
+		pAppendMenu.Call(hm, mfString, uintptr(i+1), uintptr(unsafe.Pointer(label)))
+		if l == i18n.Get() {
+			pCheckMenuRadio.Call(hm, uintptr(i+1), uintptr(i+1), uintptr(i+1), mfByCommand)
+		}
+	}
+	pt := struct{ X, Y int32 }{int32(r.X * w.dpi / 96), int32((r.Y + r.H + 2) * w.dpi / 96)}
+	pClientToScreen.Call(h, uintptr(unsafe.Pointer(&pt)))
+	cmd, _, _ := pTrackPopupMenu.Call(hm, tpmReturnCmd|tpmLeftAlign|tpmTopAlign, uintptr(pt.X), uintptr(pt.Y), 0, h, 0)
+	if cmd < 1 || int(cmd) > len(i18n.Toutes) {
+		return "", false
+	}
+	return i18n.Toutes[cmd-1], true
+}
+
+// limiterListe : lignes que la liste dépliée peut montrer dans l'espace de travail
+// (w.mu tenu).
+func (w *Window) limiterListe() {
+	var wa rect32
+	pSystemParamsInfo.Call(spiGetWorkArea, 0, uintptr(unsafe.Pointer(&wa)), 0)
+	_, cadre := w.taille(0)
+	hMax := (int(wa.B-wa.T) - cadre) * 96 / w.dpi
+	w.modele.PorteesMax = vue.LignesPossibles(w.modele, hMax)
+	w.modele.PorteesDebut = w.modele.DefilerPortees(0)
+}
+
+// ajusterHauteur : la carte du cumul grandit avec le nombre de périmètres ; dépliée,
+// la liste montre au plus ce que l'espace de travail peut afficher, le reste défile.
 func (w *Window) ajusterHauteur(hwnd uintptr) {
 	w.mu.Lock()
+	w.limiterListe()
 	h := vue.HauteurModele(w.modele)
 	w.mu.Unlock()
 	if h == w.hauteurC {
@@ -688,6 +796,7 @@ func (w *Window) PostShow() {
 func (w *Window) SetEtat(m vue.Modele) {
 	w.mu.Lock()
 	m.Demarrage = w.modele.Demarrage
+	m.PorteesOuvertes, m.PorteesDebut, m.PorteesMax = w.modele.PorteesOuvertes, w.modele.PorteesDebut, w.modele.PorteesMax
 	w.modele = m
 	w.mu.Unlock()
 	if h := w.hwnd.Load(); h != 0 {

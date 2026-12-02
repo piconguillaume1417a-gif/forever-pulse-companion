@@ -3,6 +3,7 @@ package vue
 import (
 	"strconv"
 	"strings"
+	"unicode"
 
 	"wowsync/internal/i18n"
 )
@@ -21,14 +22,16 @@ const (
 	Desinstaller
 	Reduire
 	Quitter
-	Langue // ancienne liste ; gardé pour la numérotation
-	LangueFR
+	Langue   // bouton du sélecteur de langue (liste déroulante, rc.18)
+	LangueFR // anciennes cases du sélecteur ; gardées pour la numérotation
 	LangueEN
-	Autres  // ligne « + N autres périmètres » (infobulle seule)
+	Autres  // ligne « + N autres périmètres · Tout afficher » : déroule ou replie la liste
 	Details // 0.7.0 : ligne « Dernier envoi » : détail de l'état (infobulle seule)
 	PrixDetails
 	Installations // 0.10.0 : « Gérer les installations » (page du compte)
 	Dossier       // rc.11 : « Changer… », dossier du jeu
+	LangueKO      // ancienne case « 한국어 » ; gardée pour la numérotation
+	ListePortees  // rc.18 : liste dépliée des périmètres (molette seule, infobulle seule)
 )
 
 // État du dossier du jeu (mêmes valeurs que watch.EtatDossier).
@@ -125,6 +128,13 @@ type Modele struct {
 	// rc.11 : dossier du jeu surveillé et ce qu'on y trouve (DossierAbsent…).
 	Dossier     string
 	DossierEtat int
+
+	// rc.18 : liste des périmètres dépliée (« Tout afficher »), première ligne
+	// montrée quand elle défile, et nombre de lignes que l'écran peut montrer
+	// (0 : pas de limite). État de la fenêtre, gardé par SetEtat.
+	PorteesOuvertes bool
+	PorteesDebut    int
+	PorteesMax      int
 }
 
 // Connexion : la ligne d'association de la fenêtre et son code de comparaison.
@@ -156,18 +166,59 @@ type Interaction struct {
 // JetonManquant : l'action utile est de coller un jeton, pas d'envoyer.
 func (m Modele) JetonManquant() bool { return m.Code == "notoken" || m.Code == "token" }
 
-// MaxPortees : lignes du cumul affichées ; au-delà, une ligne « + N autres ».
+// MaxPortees : lignes du cumul affichées liste repliée ; au-delà, une ligne
+// « + N autres · Tout afficher ».
 const MaxPortees = 4
 
-// Nombre : 51 767 (fr) ou 51,767 (en).
+// MinPorteesOuvertes : lignes montrées au moins quand la liste est dépliée, même
+// sur un petit écran (le reste défile à la molette).
+const MinPorteesOuvertes = 6
+
+// Depliable : la liste a plus de lignes que la carte repliée n'en montre.
+func (m Modele) Depliable() bool { return len(m.Portees) > MaxPortees }
+
+// fenetrePortees : périmètres montrés (début, nombre) et ligne de bas de liste.
+// Repliée : les MaxPortees-1 premiers et la ligne « + N autres ». Dépliée : tous,
+// ou PorteesMax s'ils ne tiennent pas à l'écran (la liste défile), et la ligne
+// « Afficher moins ».
+func (m Modele) fenetrePortees() (debut, n int, basDeListe bool) {
+	total := len(m.Portees)
+	if !m.Depliable() {
+		return 0, total, false
+	}
+	if !m.PorteesOuvertes {
+		return 0, MaxPortees - 1, true
+	}
+	n = total
+	if m.PorteesMax > 0 {
+		n = min(total, max(m.PorteesMax, MinPorteesOuvertes))
+	}
+	debut = min(max(m.PorteesDebut, 0), total-n)
+	return debut, n, true
+}
+
+// DefilerPortees : nouvelle première ligne après pas lignes de défilement
+// (négatif : vers le haut), bornée à la liste.
+func (m Modele) DefilerPortees(pas int) int {
+	debut, n, _ := m.fenetrePortees()
+	return min(max(debut+pas, 0), max(len(m.Portees)-n, 0))
+}
+
+// LignesPossibles : nombre de lignes de périmètres que la liste dépliée peut montrer
+// sans que la zone cliente dépasse hMax pixels logiques.
+func LignesPossibles(m Modele, hMax int) int {
+	m.PorteesOuvertes, m.PorteesMax = true, 0
+	m.Portees = make([]Portee, MaxPortees+1)
+	fixe := HauteurModele(m) - len(m.Portees)*28
+	return max((hMax-fixe)/28, 1)
+}
+
+// Nombre : 51 767 (fr) ou 51,767 (en, ko) ; séparateur de la clé fmt.thousands.
 func Nombre(n int) string {
 	s := strconv.Itoa(n)
 	neg := strings.HasPrefix(s, "-")
 	s = strings.TrimPrefix(s, "-")
-	sep := " "
-	if i18n.Get() == i18n.EN {
-		sep = ","
-	}
+	sep := i18n.T("fmt.thousands")
 	var b strings.Builder
 	for i, c := range s {
 		if i > 0 && (len(s)-i)%3 == 0 {
@@ -181,34 +232,33 @@ func Nombre(n int) string {
 	return b.String()
 }
 
-// Hauteur de la zone cliente pour un nombre de périmètres donné.
+// Hauteur de la zone cliente pour un nombre de périmètres donné (liste repliée).
 func Hauteur(nPortees int) int {
-	_, _, h := mesures(nPortees)
+	_, _, h := mesures(lignesCumul(Modele{Portees: make([]Portee, nPortees)}))
 	return h
 }
 
 func HauteurModele(m Modele) int {
-	h := Hauteur(len(m.Portees))
+	_, _, h := mesures(lignesCumul(m))
 	if m.Connection != "" {
 		h += 42
 	}
 	return h
 }
 
-func lignesCumul(n int) int {
-	if n < 1 {
-		return 1
+// lignesCumul : lignes de la carte du cumul (périmètres montrés et bas de liste).
+func lignesCumul(m Modele) int {
+	_, n, bas := m.fenetrePortees()
+	if bas {
+		n++
 	}
-	if n > MaxPortees {
-		return MaxPortees
-	}
-	return n
+	return max(n, 1)
 }
 
 // mesures : haut de la carte du cumul, sa hauteur, hauteur totale.
-func mesures(nPortees int) (yCumul, hCumul, total int) {
+func mesures(lignes int) (yCumul, hCumul, total int) {
 	yCumul = 330
-	hCumul = 38 + lignesCumul(nPortees)*28 + 8
+	hCumul = 38 + lignes*28 + 8
 	y := yCumul + hCumul + 14 // boutons
 	y += 40 + 8 + 34 + 14     // deux rangées de boutons
 	y += hDossier + 14        // dossier du jeu
@@ -230,12 +280,14 @@ const (
 	GlypheAttente = ""
 	GlypheAlerte  = ""
 	GlypheDossier = "" // dossier ouvert
+	GlypheBas     = "" // chevron vers le bas
+	GlypheHaut    = "" // chevron vers le haut
 )
 
 // Construire : les opérations de dessin et les zones cliquables, en pixels logiques.
 func Construire(m Modele, in Interaction, th Theme) (ops []Op, zones []Zone, largeur, hauteur int) {
 	W := Largeur
-	yCumul, hCumul, H := mesures(len(m.Portees))
+	yCumul, hCumul, H := mesures(lignesCumul(m))
 	if m.Connection != "" {
 		yCumul += 42
 		H += 42
@@ -292,7 +344,8 @@ func Construire(m Modele, in Interaction, th Theme) (ops []Op, zones []Zone, lar
 	}
 	glyphe(Rect{30, 113, 40, 40}, g, 18, ce)
 	texte(Rect{84, 106, W - 84 - 28, 24}, msg, 15, true, th.Texte, Gauche)
-	add(Op{Genre: OpTexte, R: Rect{84, 130, W - 84 - 28, 34}, Texte: i18n.T("hint." + code), Taille: 12,
+	// 36 px : la seconde ligne reste dessinée à 175 % (34 px la masquaient).
+	add(Op{Genre: OpTexte, R: Rect{84, 130, W - 84 - 28, 36}, Texte: i18n.T("hint." + code), Taille: 12,
 		Couleur: th.Doux, Lignes: true})
 
 	// Trois compteurs.
@@ -343,28 +396,59 @@ func Construire(m Modele, in Interaction, th Theme) (ops []Op, zones []Zone, lar
 	if len(m.Portees) == 0 {
 		texte(Rect{32, y, W - 64, 28}, i18n.T("state.nocumul"), 13, false, th.Pale, Gauche)
 	}
-	montrees := m.Portees
-	reste := 0
-	if len(montrees) > MaxPortees {
-		montrees, reste = m.Portees[:MaxPortees-1], len(m.Portees)-(MaxPortees-1)
+	debut, n, basDeListe := m.fenetrePortees()
+	defile := m.PorteesOuvertes && n < len(m.Portees)
+	largeurLigne := W - 64
+	if defile {
+		largeurLigne -= 10 // place de la barre de défilement
 	}
-	for i, p := range montrees {
+	for i, p := range m.Portees[debut : debut+n] {
 		if i > 0 {
-			rect(Rect{32, y, W - 64, 1}, 0, th.Separateur)
+			rect(Rect{32, y, largeurLigne, 1}, 0, th.Separateur)
 		}
 		texte(Rect{32, y, 176, 28}, p.Nom, 13, false, th.Texte, Gauche)
 		texte(Rect{208, y, 118, 28}, i18n.T("win.since", p.Depuis), 12, false, th.Pale, Droite)
-		texte(Rect{330, y, W - 32 - 16 - 330, 28}, Nombre(p.Total), 15, true, th.Texte, Droite)
+		texte(Rect{330, y, 32 + largeurLigne - 330, 28}, Nombre(p.Total), 15, true, th.Texte, Droite)
 		y += 28
 	}
-	if reste > 0 {
+	if defile {
+		// Barre de défilement : la piste couvre la liste, le curseur sa part visible.
+		haut := yCumul + 38
+		piste := Rect{W - 32 - 6, haut + 2, 4, n*28 - 4}
+		rect(piste, 2, th.Piste)
+		hc := max(piste.H*n/len(m.Portees), 16)
+		yc := piste.Y + (piste.H-hc)*debut/(len(m.Portees)-n)
+		rect(Rect{piste.X, yc, piste.W, hc}, 2, th.Pale)
+		zones = append(zones, Zone{ID: ListePortees, R: Rect{32, haut, W - 64, n * 28},
+			Bulle: lignesBulle(m.Portees[debut : debut+n]), Info: true})
+	}
+	if basDeListe {
+		// Bas de liste cliquable : « + N autres · Tout afficher ▾ » ou « Afficher moins ▴ ».
 		rect(Rect{32, y, W - 64, 1}, 0, th.Separateur)
-		texte(Rect{32, y, W - 64, 28}, i18n.T("win.more", reste), 12, false, th.Pale, Gauche)
-		var cachees []string
-		for _, p := range m.Portees[MaxPortees-1:] {
-			cachees = append(cachees, p.Nom+" : "+Nombre(p.Total)+" ("+i18n.T("win.since", p.Depuis)+")")
+		r := Rect{32, y + 1, W - 64, 27}
+		survol, appui, _ := etat(Autres)
+		if survol || appui {
+			rect(r, 6, th.BoutonSurvol)
 		}
-		zones = append(zones, Zone{ID: Autres, R: Rect{32, y, W - 64, 28}, Bulle: strings.Join(cachees, "\n"), Info: true})
+		action, g := i18n.T("win.showall"), GlypheBas
+		if m.PorteesOuvertes {
+			action, g = i18n.T("win.showless"), GlypheHaut
+			if defile {
+				texte(Rect{40, y, 196, 28}, strconv.Itoa(debut+1)+"–"+strconv.Itoa(debut+n)+" / "+strconv.Itoa(len(m.Portees)), 12, false, th.Pale, Gauche)
+			}
+		} else {
+			texte(Rect{40, y, 196, 28}, i18n.T("win.more", len(m.Portees)-n), 12, false, th.Pale, Gauche)
+		}
+		// Action alignée à droite, contre le chevron, dans une case large (les
+		// libellés traduits sont plus longs que l'estimation ne le dit parfois).
+		add(Op{Genre: OpTexte, R: Rect{W - 32 - 8 - 16 - 140, y, 140, 28}, Texte: action, Taille: 12, Gras: true,
+			Couleur: th.Accent, Souligne: survol, Aligne: Droite})
+		glyphe(Rect{W - 32 - 8 - 14, y, 14, 28}, g, 10, th.Accent)
+		bulle := i18n.T("tip.scopes")
+		if !m.PorteesOuvertes {
+			bulle += "\n\n" + lignesBulle(m.Portees[n:])
+		}
+		zones = append(zones, Zone{ID: Autres, R: r, Bulle: bulle})
 	}
 
 	// Actions : l'action utile en premier, en couleur.
@@ -482,31 +566,33 @@ func Construire(m Modele, in Interaction, th Theme) (ops []Op, zones []Zone, lar
 			kx = 53
 		}
 		add(Op{Genre: OpRond, R: Rect{kx, yb + 19, 14, 14}, Couleur: 0xFFFFFF})
-		texte(Rect{80, yb, W - 16 - 14 - 88 - 24 - 6 - 80, 52}, i18n.T("win.autostart"), 13, false, th.Texte, Gauche)
-		zones = append(zones, Zone{ID: Demarrage, R: Rect{24, yb + 8, 264, 36}, Bulle: i18n.T("tip.autostart")})
+		// Le sélecteur de langue laisse moins de place : au besoin, le libellé passe
+		// sur deux lignes, centrées dans la carte.
+		tw := xLangues - 8 - 80
+		if s := i18n.T("win.autostart"); LargeurTexte(s, 13) <= tw {
+			texte(Rect{80, yb, tw, 52}, s, 13, false, th.Texte, Gauche)
+		} else {
+			// 40 px : deux lignes entières à toutes les échelles (36 px masquaient la seconde à 150 %).
+			add(Op{Genre: OpTexte, R: Rect{80, yb + 8, tw, 40}, Texte: s, Taille: 13, Couleur: th.Texte, Lignes: true})
+		}
+		zones = append(zones, Zone{ID: Demarrage, R: Rect{24, yb + 8, xLangues - 8 - 24, 36}, Bulle: i18n.T("tip.autostart")})
 	}
 	{
-		gx := W - 16 - 14 - 88
-		glyphe(Rect{gx - 24, yb, 20, 52}, GlypheGlobe, 14, th.Pale)
-		rect(Rect{gx, yb + 12, 88, 28}, 8, th.Piste)
-		for i, l := range []struct {
-			id  int
-			nom string
-			on  bool
-		}{{LangueFR, "FR", i18n.Get() == i18n.FR}, {LangueEN, "EN", i18n.Get() == i18n.EN}} {
-			r := Rect{gx + 2 + i*42, yb + 14, 42, 24}
-			survol, _, _ := etat(l.id)
-			c := th.Doux
-			if l.on {
-				rect(r, 6, th.Accent)
-				c = th.SurAccent
-			} else if survol {
-				rect(r, 6, th.BoutonSurvol)
-				c = th.Texte
-			}
-			texte(r, l.nom, 12, l.on, c, Centre)
-			zones = append(zones, Zone{ID: l.id, R: r, Bulle: i18n.T("tip.lang")})
+		// Sélecteur de langue (rc.18) : un bouton « globe · langue · chevron » qui ouvre
+		// la liste de toutes les langues, chacune écrite dans sa propre langue.
+		r := Rect{xLangues, yb + 10, largeurLangues, 32}
+		survol, appui, _ := etat(Langue)
+		fond := th.Bouton
+		if appui {
+			fond = th.BoutonAppui
+		} else if survol {
+			fond = th.BoutonSurvol
 		}
+		add(Op{Genre: OpRect, R: r, Rayon: 8, Couleur: fond, Bord: th.Bord, Epais: 1})
+		glyphe(Rect{r.X + 10, r.Y, 18, r.H}, GlypheGlobe, 14, th.Accent)
+		texte(Rect{r.X + 34, r.Y, r.W - 34 - 30, r.H}, i18n.Nom(i18n.Get()), 12, false, th.Texte, Gauche)
+		glyphe(Rect{r.X + r.W - 10 - 12, r.Y, 12, r.H}, GlypheBas, 10, th.Doux)
+		zones = append(zones, Zone{ID: Langue, R: r, Bulle: BulleLangue()})
 	}
 	yb += 52 + 14
 
@@ -540,5 +626,89 @@ func Construire(m Modele, in Interaction, th Theme) (ops []Op, zones []Zone, lar
 	return ops, zones, W, H
 }
 
-// largeurLien : estimation large (Segoe UI 12 px ≈ 6,3 px par caractère).
-func largeurLien(s string) int { return len([]rune(s))*13/2 + 4 }
+// BulleLangue : l'infobulle du sélecteur. Hors de l'anglais, elle finit par
+// « (Language) » : qui ne lit pas la langue affichée retrouve le sélecteur.
+func BulleLangue() string {
+	b := i18n.Nom(i18n.Get()) + " · " + i18n.T("tip.lang")
+	if i18n.Get() != i18n.EN {
+		b += "\n(Language)"
+	}
+	return b
+}
+
+// lignesBulle : une ligne d'infobulle par périmètre (nom complet, total, date).
+func lignesBulle(ps []Portee) string {
+	var l []string
+	for _, p := range ps {
+		l = append(l, p.Nom+" : "+Nombre(p.Total)+" ("+i18n.T("win.since", p.Depuis)+")")
+	}
+	return strings.Join(l, "\n")
+}
+
+// largeurLangues : le bouton du sélecteur de langue (globe, nom de la langue la plus
+// large dans sa propre langue, chevron) : sa largeur ne change pas avec la langue.
+var largeurLangues = func() int {
+	w := 0
+	for _, l := range i18n.Toutes {
+		w = max(w, LargeurTexte(i18n.Nom(l), 12))
+	}
+	return 10 + 18 + 6 + w + 8 + 12 + 10
+}()
+
+// xLangues : bord gauche du sélecteur de langue.
+var xLangues = Largeur - 16 - 14 - largeurLangues
+
+// large : syllabe hangul, idéogramme ou kana, environ un cadratin de large.
+func large(r rune) bool {
+	return unicode.In(r, unicode.Hangul, unicode.Han, unicode.Hiragana, unicode.Katakana) || (r >= 0xFF01 && r <= 0xFF60)
+}
+
+// Coreen : le texte contient du hangul (le peintre choisit alors Malgun Gothic).
+func Coreen(s string) bool {
+	for _, r := range s {
+		if unicode.Is(unicode.Hangul, r) {
+			return true
+		}
+	}
+	return false
+}
+
+// Chinois : le texte contient des idéogrammes (le peintre choisit alors Microsoft
+// YaHei UI dans l'interface chinoise).
+func Chinois(s string) bool {
+	for _, r := range s {
+		if unicode.Is(unicode.Han, r) {
+			return true
+		}
+	}
+	return false
+}
+
+// Large : le texte contient un caractère d'environ un cadratin (hangul, idéogramme).
+func Large(s string) bool {
+	for _, r := range s {
+		if large(r) {
+			return true
+		}
+	}
+	return false
+}
+
+// LargeurTexte : estimation large d'un texte de taille px (Segoe UI 12 px ≈ 6,3 px
+// par caractère latin, estimé 6,5 ; Malgun Gothic 12 px : 12 px par syllabe hangul).
+func LargeurTexte(s string, taille int) int {
+	etroits, larges := 0, 0
+	cjk := Large(s)
+	for _, r := range s {
+		// Points de suspension « …… » d'un texte chinois : pleine chasse en YaHei.
+		if large(r) || cjk && r == '…' {
+			larges++
+		} else {
+			etroits++
+		}
+	}
+	return (etroits*13 + larges*24) * taille / 24
+}
+
+// largeurLien : largeur d'un lien du pied (12 px), marge comprise.
+func largeurLien(s string) int { return LargeurTexte(s, 12) + 4 }

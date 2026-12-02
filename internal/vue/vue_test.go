@@ -1,6 +1,7 @@
 package vue
 
 import (
+	"strconv"
 	"strings"
 	"testing"
 
@@ -44,7 +45,7 @@ func TestMiseEnPage(t *testing.T) {
 				}
 				for _, o := range ops {
 					if o.Genre == OpTexte && strings.Contains(o.Texte, ".") && !strings.Contains(o.Texte, " ") &&
-						strings.IndexAny(o.Texte, "0123456789") < 0 {
+						strings.IndexAny(o.Texte, "0123456789") < 0 && !Large(o.Texte) {
 						t.Errorf("%s : texte manquant %q", l, o.Texte)
 					}
 					r := o.R
@@ -70,7 +71,7 @@ func TestMiseEnPage(t *testing.T) {
 						}
 					}
 				}
-				for _, id := range []int{Envoyer, Installations, Journal, Page, Dossier, Demarrage, Effacer, Desinstaller, Reduire, Quitter, LangueFR, LangueEN} {
+				for _, id := range []int{Envoyer, Installations, Journal, Page, Dossier, Demarrage, Effacer, Desinstaller, Reduire, Quitter, Langue} {
 					if !vus[id] {
 						t.Errorf("commande %d absente", id)
 					}
@@ -102,6 +103,167 @@ func TestNombre(t *testing.T) {
 	i18n.Set(i18n.EN)
 	if Nombre(51767) != "51,767" {
 		t.Fatal(Nombre(51767))
+	}
+	i18n.Set(i18n.KO)
+	if Nombre(51767) != "51,767" || Nombre(-1234567) != "-1,234,567" {
+		t.Fatal(Nombre(51767), Nombre(-1234567))
+	}
+}
+
+// Le sélecteur est un seul bouton, de même place dans toutes les langues, qui
+// montre la langue choisie écrite dans sa propre langue.
+func TestSelecteurDeLangue(t *testing.T) {
+	defer i18n.Set(i18n.FR)
+	var place Rect
+	for k, l := range i18n.Toutes {
+		i18n.Set(l)
+		ops, zones, _, _ := Construire(Modele{Pret: true, Code: "allsent"}, Interaction{Survol: -1, Appui: -1}, Clair())
+		var r Rect
+		n := 0
+		for _, z := range zones {
+			if z.ID == Langue {
+				r, n = z.R, n+1
+				if !strings.HasPrefix(z.Bulle, i18n.Nom(l)) || (l != i18n.EN) != strings.Contains(z.Bulle, "(Language)") {
+					t.Errorf("%s : infobulle %q", l, z.Bulle)
+				}
+			}
+			if z.ID == LangueFR || z.ID == LangueEN || z.ID == LangueKO {
+				t.Errorf("%s : ancienne case %d", l, z.ID)
+			}
+		}
+		if n != 1 {
+			t.Fatalf("%s : %d boutons de langue", l, n)
+		}
+		if k == 0 {
+			place = r
+		} else if r != place {
+			t.Errorf("%s : le bouton bouge (%+v ≠ %+v)", l, r, place)
+		}
+		trouve := false
+		for _, o := range ops {
+			if o.Genre == OpTexte && o.Texte == i18n.Nom(l) {
+				trouve = true
+				if LargeurTexte(o.Texte, o.Taille) > o.R.W || o.R.X < r.X || o.R.X+o.R.W > r.X+r.W {
+					t.Errorf("%s : « %s » déborde : %+v dans %+v", l, o.Texte, o.R, r)
+				}
+			}
+		}
+		if !trouve {
+			t.Errorf("%s : nom de la langue absent", l)
+		}
+	}
+}
+
+func portees(n int) []Portee {
+	var p []Portee
+	for i := 0; i < n; i++ {
+		p = append(p, Portee{"EU-" + strconv.Itoa(i), 1000 + i, "18/09/2026"})
+	}
+	return p
+}
+
+// Repliée, la liste montre 3 périmètres et la ligne « + N autres · Tout afficher » ;
+// dépliée, tous les périmètres et « Afficher moins ». Peu de périmètres : pas de ligne.
+func TestPorteesDepliables(t *testing.T) {
+	defer i18n.Set(i18n.FR)
+	i18n.Set(i18n.FR)
+	noms := func(m Modele) (vus []string, bas Zone) {
+		ops, zones, _, _ := Construire(m, Interaction{Survol: -1, Appui: -1}, Clair())
+		for _, o := range ops {
+			if o.Genre == OpTexte && strings.HasPrefix(o.Texte, "EU-") {
+				vus = append(vus, o.Texte)
+			}
+		}
+		for _, z := range zones {
+			if z.ID == Autres {
+				bas = z
+			}
+		}
+		return
+	}
+	m := Modele{Pret: true, Code: "allsent", Portees: portees(4)}
+	if v, bas := noms(m); len(v) != 4 || bas.ID != 0 || m.Depliable() {
+		t.Fatal("4 périmètres tiennent sans ligne de bas de liste", v)
+	}
+	m.Portees = portees(9)
+	v, bas := noms(m)
+	if len(v) != MaxPortees-1 || bas.ID != Autres || bas.Info || !strings.Contains(bas.Bulle, "EU-8") {
+		t.Fatalf("repliée : %v %+v", v, bas)
+	}
+	hRepliee := HauteurModele(m)
+	m.PorteesOuvertes = true
+	v, bas = noms(m)
+	if len(v) != 9 || bas.ID != Autres || HauteurModele(m) != hRepliee+6*28 {
+		t.Fatalf("dépliée : %v, hauteur %d (repliée %d)", v, HauteurModele(m), hRepliee)
+	}
+	// Écran trop petit : la liste montre PorteesMax lignes et défile.
+	m.PorteesMax = 6
+	v, _ = noms(m)
+	if len(v) != 6 || v[0] != "EU-0" || HauteurModele(m) != hRepliee+3*28 {
+		t.Fatal("limite d'écran", v)
+	}
+	if m.DefilerPortees(-1) != 0 || m.DefilerPortees(2) != 2 || m.DefilerPortees(50) != 3 {
+		t.Fatal("bornes du défilement", m.DefilerPortees(50))
+	}
+	m.PorteesDebut = 3
+	v, _ = noms(m)
+	if len(v) != 6 || v[0] != "EU-3" || v[5] != "EU-8" {
+		t.Fatal("défilement", v)
+	}
+	m.PorteesDebut = 99 // la liste a rétréci : la fenêtre reste bornée
+	if v, _ = noms(m); len(v) != 6 || v[5] != "EU-8" {
+		t.Fatal("début hors liste", v)
+	}
+	// Jamais moins de MinPorteesOuvertes lignes, même si l'écran le demande.
+	m.PorteesMax = 1
+	if v, _ = noms(m); len(v) != MinPorteesOuvertes {
+		t.Fatal("minimum", v)
+	}
+	// LignesPossibles : la fenêtre dépliée tient dans la hauteur donnée.
+	m.PorteesMax, m.PorteesDebut = 0, 0
+	m.Portees = portees(40)
+	for _, hMax := range []int{700, 900, 1400} {
+		m.PorteesMax = LignesPossibles(m, hMax)
+		if h := HauteurModele(m); h > hMax && m.PorteesMax > MinPorteesOuvertes {
+			t.Errorf("hMax %d : %d lignes, hauteur %d", hMax, m.PorteesMax, h)
+		}
+	}
+}
+
+// En coréen et en chinois, chaque libellé d'une ligne tient dans sa case (estimation
+// large : 1 cadratin par syllabe hangul ou idéogramme) ; seuls les textes de données
+// (chemins, messages) peuvent finir en « … ». Toutes les langues sont mesurées avec
+// les vraies polices par TestLibellesEntiersGDI (internal/winui).
+func TestLibellesTiennentDansLaFenetre(t *testing.T) {
+	defer i18n.Set(i18n.FR)
+	for _, l := range []i18n.Lang{i18n.KO, i18n.ZH} {
+		i18n.Set(l)
+		donnees := map[string]bool{}
+		ouverte := Modele{Pret: true, Code: "allsent", Portees: portees(30), PorteesOuvertes: true, PorteesMax: 8, PorteesDebut: 4}
+		for _, m := range append(modeles(), ouverte) {
+			donnees[m.Message], donnees[m.Dossier], donnees[m.DernierEnvoi], donnees[m.Connection] = true, true, true, true
+			for _, p := range m.Portees {
+				donnees[p.Nom] = true
+			}
+			ops, _, _, _ := Construire(m, Interaction{Survol: -1, Appui: -1}, Clair())
+			for _, o := range ops {
+				if o.Genre != OpTexte || o.Lignes || donnees[o.Texte] || o.Texte == "Forever Pulse Companion" || strings.HasPrefix(o.Texte, "v") {
+					continue
+				}
+				if w := LargeurTexte(o.Texte, o.Taille); w > o.R.W {
+					t.Errorf("%s : %q (%d px estimés) dépasse sa case de %d px", l, o.Texte, w, o.R.W)
+				}
+			}
+		}
+	}
+}
+
+func TestLargeurTexte(t *testing.T) {
+	if largeurLien("Effacer les données…") != len([]rune("Effacer les données…"))*13/2+4 {
+		t.Error("estimation latine modifiée")
+	}
+	if LargeurTexte("한국어", 12) != 36 || !Coreen("Forever Pulse에 연결") || Coreen("Connect") {
+		t.Error(LargeurTexte("한국어", 12))
 	}
 }
 

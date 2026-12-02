@@ -161,7 +161,18 @@ type Item struct {
 	Action    func()
 	Checked   bool
 	Separator bool
-	Default   bool // en gras : l'action du clic gauche
+	Default   bool   // en gras : l'action du clic gauche
+	Sous      []Item // rc.18 : sous-menu (liste des langues)
+}
+
+// LanguesWindows : les langues d'affichage de Windows, dans l'ordre de préférence
+// de l'utilisateur (« fr-FR », « de-DE »…) ; vide si Windows ne répond pas.
+func LanguesWindows() []string {
+	l, err := windows.GetUserPreferredUILanguages(windows.MUI_LANGUAGE_NAME)
+	if err != nil {
+		return nil
+	}
+	return l
 }
 
 // Tray : l'icône et son menu.
@@ -413,28 +424,39 @@ func (t *Tray) showMenu() {
 	defer pDestroyMenu.Call(hm)
 	t.actions = map[uintptr]func(){}
 	id := uintptr(100)
-	for _, it := range t.Menu() {
-		if it.Separator {
-			pAppendMenu.Call(hm, mfSeparator, 0, 0)
-			continue
+	var remplir func(hm uintptr, items []Item)
+	remplir = func(hm uintptr, items []Item) {
+		for _, it := range items {
+			if it.Separator {
+				pAppendMenu.Call(hm, mfSeparator, 0, 0)
+				continue
+			}
+			label, _ := windows.UTF16PtrFromString(strings.ReplaceAll(it.Label, "&", "&&"))
+			if len(it.Sous) > 0 {
+				// Le sous-menu est détruit avec le menu qui le contient.
+				sm, _, _ := pCreatePopupMenu.Call()
+				remplir(sm, it.Sous)
+				pAppendMenu.Call(hm, mfString|mfPopup, sm, uintptr(unsafe.Pointer(label)))
+				continue
+			}
+			flags := uintptr(mfString)
+			if it.Action == nil {
+				flags |= mfGrayed
+			}
+			if it.Checked {
+				flags |= mfChecked
+			}
+			pAppendMenu.Call(hm, flags, id, uintptr(unsafe.Pointer(label)))
+			if it.Action != nil {
+				t.actions[id] = it.Action
+			}
+			if it.Default {
+				pSetMenuDefaultItem.Call(hm, id, 0)
+			}
+			id++
 		}
-		label, _ := windows.UTF16PtrFromString(strings.ReplaceAll(it.Label, "&", "&&"))
-		flags := uintptr(mfString)
-		if it.Action == nil {
-			flags |= mfGrayed
-		}
-		if it.Checked {
-			flags |= mfChecked
-		}
-		pAppendMenu.Call(hm, flags, id, uintptr(unsafe.Pointer(label)))
-		if it.Action != nil {
-			t.actions[id] = it.Action
-		}
-		if it.Default {
-			pSetMenuDefaultItem.Call(hm, id, 0)
-		}
-		id++
 	}
+	remplir(hm, t.Menu())
 	var pt point
 	pGetCursorPos.Call(uintptr(unsafe.Pointer(&pt)))
 	pSetForegroundWin.Call(t.hwnd)

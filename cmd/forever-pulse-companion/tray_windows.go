@@ -53,7 +53,9 @@ func runTray(dataDir string, hidden bool, apresMaj int) error {
 		f.Close() // le runtime garde sa propre copie du descripteur
 	}
 	log.Printf("démarrage, version %s%s", app.Version, map[bool]string{true: ", icône seule", false: ""}[hidden])
-	i18n.Set(i18n.Choisie(cfg.Language))
+	// Sans langue choisie, celle de Windows (rc.18) ; le choix n'est enregistré que
+	// quand l'utilisateur en fait un.
+	i18n.Set(i18n.Choisie(cfg.Language, winui.LanguesWindows()...))
 
 	// 0.10.0 : version à l'essai, puis version téléchargée en attente d'installation.
 	exe, _ := os.Executable()
@@ -424,6 +426,7 @@ func runTray(dataDir string, hidden bool, apresMaj int) error {
 			{Label: i18n.T("btn.installations"), Action: func() { winui.Open(companionURL) }},
 			{Label: i18n.T("btn.log"), Action: func() { winui.Open(log.Path()) }},
 			{Label: i18n.T("menu.dir"), Action: func() { w.PostShow(); choisirDossier() }},
+			{Label: libelleLangues(), Sous: menuLangues(langue)},
 			{Label: i18n.T("win.autostart"), Checked: winui.StartsWithWindows(), Action: func() {
 				on := !winui.StartsWithWindows()
 				demarrage(on)
@@ -576,4 +579,28 @@ func supprimeExe() {
 	cmd.SysProcAttr = &syscall.SysProcAttr{HideWindow: true, CreationFlags: 0x08000000, /* CREATE_NO_WINDOW */
 		CmdLine: `cmd.exe /d /c ping -n 3 127.0.0.1 >nul & del /f /q "` + exe + `"`}
 	_ = cmd.Start()
+}
+
+// libelleLangues : « Langue », suivi de « (Language) » hors de l'anglais, pour qui
+// ne lit pas la langue affichée.
+func libelleLangues() string {
+	if i18n.Get() == i18n.EN {
+		return i18n.T("menu.language")
+	}
+	return i18n.T("menu.language") + " (Language)"
+}
+
+// menuLangues : une ligne par langue, écrite dans sa propre langue ; la langue
+// affichée est cochée.
+func menuLangues(choisir func(i18n.Lang)) []winui.Item {
+	var items []winui.Item
+	for _, l := range i18n.Toutes {
+		l := l
+		items = append(items, winui.Item{Label: i18n.Nom(l), Checked: l == i18n.Get(), Action: func() {
+			if l != i18n.Get() {
+				choisir(l)
+			}
+		}})
+	}
+	return items
 }
