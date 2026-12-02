@@ -143,7 +143,13 @@ $layoutTest = Join-Path $work 'TestLayout.exe'
 & "$env:WINDIR\Microsoft.NET\Framework64\v4.0.30319\csc.exe" /nologo /target:winexe /platform:x64 /warnaserror+ /utf8output "/out:$layoutTest" "/win32manifest:$PSScriptRoot\setup.manifest" /reference:System.Windows.Forms.dll /reference:System.Drawing.dll "$PSScriptRoot\TestLayout.cs"
 Assert ($LASTEXITCODE -eq 0) 'Layout test compilation failed'
 foreach ($culture in @('fr-FR','en-US','ko-KR','es-ES','pt-BR','it-IT','de-DE','ru-RU','zh-CN')) {
-    RunExe $layoutTest ('"'+$setup+'" '+$culture+' "'+$work+'"')
+    try { RunExe $layoutTest ('"'+$setup+'" '+$culture+' "'+$work+'"') }
+    catch {
+        # Show why the layout failed (TestLayout writes the exception next to the report).
+        $layoutError = Join-Path $work ($culture+'-error.txt')
+        if (Test-Path -LiteralPath $layoutError) { Write-Output ("$culture layout error: " + (Get-Content -LiteralPath $layoutError -Raw)) }
+        throw
+    }
     Write-Output (Get-Content -LiteralPath (Join-Path $work ($culture+'.txt')) -Raw)
 }
 $runKey=[Microsoft.Win32.Registry]::CurrentUser.OpenSubKey('Software\Microsoft\Windows\CurrentVersion\Run')
