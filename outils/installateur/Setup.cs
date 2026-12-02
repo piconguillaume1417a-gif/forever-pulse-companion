@@ -161,7 +161,12 @@ internal sealed class InstallPathBox : TextBox
     {
         if (!IsHandleCreated || ClientSize.Width <= 0) return;
         int lines = GetLineFromCharIndex(TextLength) + 1;
-        int wanted = Math.Max(2, lines) * Font.Height + (Height - ClientSize.Height) + 8;
+        // The Edit control's own line pitch: taller than Font.Height with Microsoft YaHei UI
+        // (Chinese setup, rc.18), and the gap adds up on a long wrapped path.
+        int pitch = Font.Height;
+        if (lines > 1)
+            pitch = Math.Max(pitch, GetPositionFromCharIndex(GetFirstCharIndexFromLine(1)).Y - GetPositionFromCharIndex(0).Y);
+        int wanted = Math.Max(2, lines) * pitch + (Height - ClientSize.Height) + 8;
         if (Height != wanted) Height = wanted;
     }
 
