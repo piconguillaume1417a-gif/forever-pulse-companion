@@ -178,6 +178,7 @@ type Window struct {
 	sombre   bool
 	pos      *[2]int32
 	hauteurC int
+	ancre    ancrage // bord gardé fixe quand la hauteur change (ancrage_windows.go)
 
 	OnCommand func(id int)       // appelé dans un fil à part
 	OnToggle  func(checked bool) // interrupteur « Lancer au démarrage »
@@ -733,13 +734,9 @@ func (w *Window) ajusterHauteur(hwnd uintptr) {
 	ww, wh := w.taille(h)
 	var wa rect32
 	pSystemParamsInfo.Call(spiGetWorkArea, 0, uintptr(unsafe.Pointer(&wa)), 0)
-	y := wr.T
-	if y+int32(wh) > wa.B {
-		y = wa.B - int32(wh)
-	}
-	if y < wa.T {
-		y = wa.T
-	}
+	// rc.20 : le bord collé à la barre des tâches reste fixe dans les deux sens.
+	y, a := placerHauteur(w.ancre, wr.L, wr.T, wr.B, int32(wh), wa.T, wa.B)
+	w.ancre = a
 	pSetWindowPos.Call(hwnd, 0, uintptr(wr.L), uintptr(y), uintptr(ww), uintptr(wh), swpNoZOrder|swpNoActivate)
 }
 
