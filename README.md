@@ -31,9 +31,13 @@ requeued by this update. Individual scans are not fragmented.
 
 Build: `go build -trimpath -ldflags "-H windowsgui -s -w" -o ForeverPulseCompanion.exe ./cmd/forever-pulse-companion` (Go 1.24).
 
-Linux fork: WebKitGTK window, GTK dialogs, XDG autostart and Secret Service
-token storage. See [docs/LINUX.md](docs/LINUX.md) for dependencies and
-limitations.
+- **Linux** (0.10.0-rc.21): [ForeverPulseCompanion-linux-amd64.tar.gz](https://github.com/piconguillaume1417a-gif/forever-pulse-companion/releases/latest/download/ForeverPulseCompanion-linux-amd64.tar.gz)
+  (x64, glibc 2.35+, GTK 3 and WebKitGTK 4.1; no automatic update yet). WebKitGTK window, tray icon,
+  XDG autostart and Secret Service token storage. See [docs/LINUX.md](docs/LINUX.md) for dependencies and limitations.
+
+## Thanks
+
+The Linux version was written by [SleepingCrows](https://github.com/sleepingcrows). Thank you!
 
 ## Lighter local database (0.10.0)
 

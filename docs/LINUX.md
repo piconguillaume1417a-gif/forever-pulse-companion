@@ -1,6 +1,7 @@
 # Linux build
 
-This fork adds a native Linux window to Forever Pulse Companion. The layout
+The Linux version, written by [SleepingCrows](https://github.com/sleepingcrows) (thank you!),
+adds a native Linux window to Forever Pulse Companion. The layout
 engine (`internal/vue`) is unchanged; `internal/webui` renders its drawing
 operations and hit zones in a WebKitGTK window with an HTML canvas.
 
