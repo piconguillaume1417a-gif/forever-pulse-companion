@@ -231,13 +231,13 @@ func Load(path string) (Config, error) {
 	if err := sc.Err(); err != nil {
 		return c, err
 	}
-	if migre, err := migreCheminWindows(path, &c); err != nil {
+	// Hors Windows, un config.toml repris de Windows (dossier « X:\... »,
+	// mise à jour automatique) est corrigé, puis suit les mêmes montées de version.
+	migre, err := migreCheminWindows(path, &c)
+	if err != nil {
 		return c, err
-	} else if migre {
-		f.Close()
-		return c, Save(path, c)
 	}
-	if version < VersionFormat || AncienDomaine(c.SiteURL) {
+	if migre || version < VersionFormat || AncienDomaine(c.SiteURL) {
 		if version < 2 {
 			c.StartWithWindows = true
 		}
@@ -296,4 +296,16 @@ auto_update = %t
 // plus (redirigée vers /data-sources/contribute depuis la PR #198 du site).
 func PageCompte(site string) string {
 	return strings.TrimRight(site, "/") + "/account"
+}
+
+// cheminWindows : le chemin commence par une lettre de lecteur (« C:\ », « d:/ »).
+// Sert hors Windows à repérer un config.toml repris de Windows (platform_other.go) ;
+// compilé partout pour être testé partout.
+func cheminWindows(p string) bool {
+	p = strings.TrimSpace(p)
+	if len(p) < 3 || p[1] != ':' || (p[2] != '\\' && p[2] != '/') {
+		return false
+	}
+	l := p[0] | 0x20
+	return l >= 'a' && l <= 'z'
 }

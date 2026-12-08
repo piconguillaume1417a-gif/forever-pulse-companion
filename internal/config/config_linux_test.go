@@ -34,9 +34,31 @@ func TestLoadReplacesWindowsWowDir(t *testing.T) {
 	if c.WowDir != Defaults().WowDir || strings.HasPrefix(c.WowDir, `C:\`) {
 		t.Fatalf("WowDir = %q", c.WowDir)
 	}
+	if c.AutoUpdate {
+		t.Fatal("auto_update hérité de Windows : doit être coupé sous Linux")
+	}
 	b, err := os.ReadFile(p)
-	if err != nil || !strings.Contains(string(b), Defaults().WowDir) {
+	if err != nil || !strings.Contains(string(b), Defaults().WowDir) || !strings.Contains(string(b), "auto_update = false") {
 		t.Fatalf("config.toml non réécrit : %s, %v", b, err)
+	}
+}
+
+// La correction d'un config.toml Windows n'empêche plus les montées de version :
+// un ancien domaine du site est aussi remplacé.
+func TestLoadMigratesWindowsConfigAndOldVersion(t *testing.T) {
+	p := filepath.Join(t.TempDir(), "config.toml")
+	body := "config_version = 3\nsite_url = 'https://www.foreverpulse.com'\n" +
+		"wow_dir = 'D:\\Jeux\\World of Warcraft'\n" +
+		"start_with_windows = true\npoll_seconds = 60\nlanguage = 'fr'\nauto_update = true\n"
+	if err := os.WriteFile(p, []byte(body), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	c, err := Load(p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if c.WowDir != Defaults().WowDir || c.AutoUpdate || c.SiteURL != SiteDefaut || c.PollSeconds != 60 || c.Language != "fr" {
+		t.Fatalf("config = %+v", c)
 	}
 }
 

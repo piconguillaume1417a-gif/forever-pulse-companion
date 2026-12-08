@@ -5,7 +5,6 @@ package config
 import (
 	"os"
 	"path/filepath"
-	"strings"
 )
 
 func defaultWowDir() string {
@@ -27,13 +26,18 @@ func commentaireMaj() string {
 	return "# Mise à jour automatique : désactivée sous Linux dans cette version (Windows seulement)."
 }
 
-// migreCheminWindows remplace une fois un dossier « C:\... » hérité d'un
-// config.toml Windows par le défaut de la plateforme.
+// migreCheminWindows corrige un config.toml repris de Windows : un dossier sur un
+// lecteur (« C:\... », « D:\... ») est remplacé par le défaut de la plateforme, et
+// la mise à jour automatique, Windows seulement, est coupée. Vrai si c a changé.
 func migreCheminWindows(_ string, c *Config) (bool, error) {
-	chemin := strings.TrimSpace(c.WowDir)
-	if !strings.HasPrefix(chemin, `C:\`) && !strings.HasPrefix(chemin, `c:\`) {
-		return false, nil
+	migre := false
+	if cheminWindows(c.WowDir) {
+		c.WowDir = defaultWowDir()
+		migre = true
 	}
-	c.WowDir = defaultWowDir()
-	return true, nil
+	if c.AutoUpdate {
+		c.AutoUpdate = false
+		migre = true
+	}
+	return migre, nil
 }

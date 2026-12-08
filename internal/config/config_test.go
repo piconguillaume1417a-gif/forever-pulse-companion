@@ -134,3 +134,21 @@ func TestPageCompteMeneAuPanneauDesInstallations(t *testing.T) {
 		}
 	}
 }
+
+func TestCheminWindows(t *testing.T) {
+	for p, want := range map[string]bool{
+		`C:\Program Files (x86)\World of Warcraft`: true,
+		`d:\Jeux\World of Warcraft`:                true,
+		`E:/Games/WoW`:                             true,
+		` Z:\home\joueur\Games`:                    true,
+		`/home/joueur/Games/World of Warcraft`:     false,
+		`~/Games/World of Warcraft`:                false,
+		`C:`:                                       false,
+		`1:\x`:                                     false,
+		``:                                         false,
+	} {
+		if got := cheminWindows(p); got != want {
+			t.Errorf("cheminWindows(%q) = %t, attendu %t", p, got, want)
+		}
+	}
+}
