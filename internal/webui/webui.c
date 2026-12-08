@@ -47,6 +47,42 @@ static void on_message(WebKitUserContentManager *manager,
 	g_free(message);
 }
 
+/* La vue n'affiche que la page embarquée : une fois chargée, toute autre
+   navigation (lien, glisser-déposer d'une adresse, formulaire) est refusée, et
+   aucune nouvelle fenêtre n'est ouverte. Une page distante n'atteint donc
+   jamais le pont « fpc ». */
+static gboolean on_decide_policy(WebKitWebView *view, WebKitPolicyDecision *decision,
+                                 WebKitPolicyDecisionType type, gpointer data)
+{
+	(void)view;
+	FpcView *v = data;
+	switch (type) {
+	case WEBKIT_POLICY_DECISION_TYPE_NAVIGATION_ACTION:
+		if (v->loaded) {
+			webkit_policy_decision_ignore(decision);
+			return TRUE;
+		}
+		return FALSE;
+	case WEBKIT_POLICY_DECISION_TYPE_NEW_WINDOW_ACTION:
+		webkit_policy_decision_ignore(decision);
+		return TRUE;
+	default:
+		return FALSE;
+	}
+}
+
+/* Pas de menu contextuel : ni « Recharger », ni « Inspecter », ni ouverture de lien. */
+static gboolean on_context_menu(WebKitWebView *view, WebKitContextMenu *menu,
+                                GdkEvent *event, WebKitHitTestResult *hit, gpointer data)
+{
+	(void)view;
+	(void)menu;
+	(void)event;
+	(void)hit;
+	(void)data;
+	return TRUE;
+}
+
 static gboolean dispatch_cb(gpointer data)
 {
 	guint64 id = *(guint64 *)data;
@@ -84,6 +120,12 @@ FpcView *fpc_view_new(const char *title, int width, int height, const char *html
 
 	g_signal_connect(v->window, "delete-event", G_CALLBACK(on_delete), v);
 	g_signal_connect(v->view, "load-changed", G_CALLBACK(on_load_changed), v);
+	g_signal_connect(v->view, "decide-policy", G_CALLBACK(on_decide_policy), v);
+	g_signal_connect(v->view, "context-menu", G_CALLBACK(on_context_menu), NULL);
+	/* Rien ne se dépose dans la fenêtre (fichier ou adresse glissés). */
+	gtk_drag_dest_unset(GTK_WIDGET(v->view));
+	WebKitSettings *reglages = webkit_web_view_get_settings(v->view);
+	g_object_set(reglages, "enable-developer-extras", FALSE, NULL);
 
 	webkit_web_view_load_html(v->view, html, NULL);
 	/* Réalisé sans être montré : la page et le pont JS existent déjà quand
