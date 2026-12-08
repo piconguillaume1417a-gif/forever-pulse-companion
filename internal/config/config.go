@@ -75,8 +75,9 @@ const (
 )
 
 func Defaults() Config {
-	// Lancer au démarrage : coché par défaut, décochable dans la fenêtre.
-	return Config{SiteURL: SiteDefaut, WowDir: defaultWowDir(), StartWithWindows: true, PollSeconds: PollDefaut, AutoUpdate: defaultAutoUpdate()}
+	// Lancer au démarrage : coché par défaut sous Windows, décochable dans la
+	// fenêtre ; décoché par défaut hors Windows (platform_other.go).
+	return Config{SiteURL: SiteDefaut, WowDir: defaultWowDir(), StartWithWindows: defaultStartAtLogin(), PollSeconds: PollDefaut, AutoUpdate: defaultAutoUpdate()}
 }
 
 // Noms de fichiers dans le dossier de données.
@@ -239,7 +240,7 @@ func Load(path string) (Config, error) {
 	}
 	if migre || version < VersionFormat || AncienDomaine(c.SiteURL) {
 		if version < 2 {
-			c.StartWithWindows = true
+			c.StartWithWindows = defaultStartAtLogin()
 		}
 		if version < 3 || (version < 6 && (c.PollSeconds == ancienPoll || c.PollSeconds == pollDe072)) {
 			c.PollSeconds = PollDefaut

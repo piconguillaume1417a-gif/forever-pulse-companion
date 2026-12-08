@@ -8,6 +8,9 @@ func defaultWowDir() string { return `C:\Program Files (x86)\World of Warcraft` 
 
 func defaultAutoUpdate() bool { return true }
 
+// Lancer au démarrage de Windows : coché par défaut, décochable dans la fenêtre.
+func defaultStartAtLogin() bool { return true }
+
 func commentaireDemarrage() string {
 	return "# Lancer au démarrage de Windows (clé HKCU\\...\\Run, sans droits administrateur)."
 }

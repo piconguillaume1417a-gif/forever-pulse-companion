@@ -14,6 +14,9 @@ func TestLinuxDefaults(t *testing.T) {
 	if c.AutoUpdate {
 		t.Fatal("la mise à jour automatique doit rester désactivée sous Linux")
 	}
+	if c.StartWithWindows {
+		t.Fatal("lancer à la connexion doit être décoché par défaut sous Linux")
+	}
 	if strings.HasPrefix(c.WowDir, `C:\`) || !strings.HasSuffix(c.WowDir, filepath.Join("Games", "World of Warcraft")) {
 		t.Fatalf("WowDir = %q", c.WowDir)
 	}
@@ -36,6 +39,9 @@ func TestLoadReplacesWindowsWowDir(t *testing.T) {
 	}
 	if c.AutoUpdate {
 		t.Fatal("auto_update hérité de Windows : doit être coupé sous Linux")
+	}
+	if c.StartWithWindows {
+		t.Fatal("start_with_windows hérité de Windows : doit repasser au défaut Linux")
 	}
 	b, err := os.ReadFile(p)
 	if err != nil || !strings.Contains(string(b), Defaults().WowDir) || !strings.Contains(string(b), "auto_update = false") {

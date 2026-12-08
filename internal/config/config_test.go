@@ -31,8 +31,8 @@ func TestAllerRetour(t *testing.T) {
 }
 
 func TestDemarrageCocheParDefautEtMigration(t *testing.T) {
-	if !Defaults().StartWithWindows {
-		t.Fatal("lancer au démarrage doit être coché par défaut")
+	if Defaults().StartWithWindows != (runtime.GOOS == "windows") {
+		t.Fatal("lancer au démarrage : coché par défaut sous Windows seulement")
 	}
 	base := t.TempDir()
 	ancien, nouveau := filepath.Join(base, "wowsync"), filepath.Join(base, "Companion")
@@ -81,7 +81,7 @@ func TestConfig01DemarrageRecoche(t *testing.T) {
 	// Fichier écrit par la version 0.1 : pas de config_version, false par défaut.
 	_ = os.WriteFile(p, []byte("# wowsync\nsite_url = 'https://exemple.test'\nstart_with_windows = false\npoll_seconds = 2\n"), 0o600)
 	c, err := Load(p)
-	if err != nil || !c.StartWithWindows || c.SiteURL != "https://exemple.test" {
+	if err != nil || c.StartWithWindows != defaultStartAtLogin() || c.SiteURL != "https://exemple.test" {
 		t.Fatal(c, err)
 	}
 	// Décoché ensuite dans la fenêtre : le choix est conservé.
