@@ -485,3 +485,12 @@ func TestStartSiteMatchNamesItsRefusal(t *testing.T) {
 		})
 	}
 }
+
+func TestLibelleAppareil(t *testing.T) {
+	if got := LibelleAppareil("windows"); got != "Windows PC" {
+		t.Fatalf("windows : %q", got)
+	}
+	if got := LibelleAppareil("linux"); got != "Linux PC" {
+		t.Fatalf("linux : %q", got)
+	}
+}
