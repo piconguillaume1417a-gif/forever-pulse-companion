@@ -75,8 +75,9 @@ const (
 )
 
 func Defaults() Config {
-	// Lancer au démarrage : coché par défaut, décochable dans la fenêtre.
-	return Config{SiteURL: SiteDefaut, WowDir: `C:\Program Files (x86)\World of Warcraft`, StartWithWindows: true, PollSeconds: PollDefaut, AutoUpdate: true}
+	// Lancer au démarrage : coché par défaut sous Windows, décochable dans la
+	// fenêtre ; décoché par défaut hors Windows (platform_other.go).
+	return Config{SiteURL: SiteDefaut, WowDir: defaultWowDir(), StartWithWindows: defaultStartAtLogin(), PollSeconds: PollDefaut, AutoUpdate: defaultAutoUpdate()}
 }
 
 // Noms de fichiers dans le dossier de données.
@@ -231,9 +232,15 @@ func Load(path string) (Config, error) {
 	if err := sc.Err(); err != nil {
 		return c, err
 	}
-	if version < VersionFormat || AncienDomaine(c.SiteURL) {
+	// Hors Windows, un config.toml repris de Windows (dossier « X:\... »,
+	// mise à jour automatique) est corrigé, puis suit les mêmes montées de version.
+	migre, err := migreCheminWindows(path, &c)
+	if err != nil {
+		return c, err
+	}
+	if migre || version < VersionFormat || AncienDomaine(c.SiteURL) {
 		if version < 2 {
-			c.StartWithWindows = true
+			c.StartWithWindows = defaultStartAtLogin()
 		}
 		if version < 3 || (version < 6 && (c.PollSeconds == ancienPoll || c.PollSeconds == pollDe072)) {
 			c.PollSeconds = PollDefaut
@@ -268,16 +275,16 @@ site_url = %s
 # Dossier d'installation de World of Warcraft. Les SavedVariables sont cherchées dans
 # <wow_dir>\_*_\WTF\Account\*\SavedVariables\ForeverPulse.lua
 wow_dir = %s
-# Lancer au démarrage de Windows (clé HKCU\...\Run, sans droits administrateur).
+%s
 start_with_windows = %t
 # Intervalle de surveillance du fichier, en secondes (300 par défaut, 3600 au plus).
 # Un changement repéré est confirmé 3 s plus tard, puis traité.
 poll_seconds = %d
 # Langue de l'interface : 'en', 'fr', 'es', 'pt-BR', 'it', 'de', 'ru', 'zh-CN', 'ko', ou '' pour la langue de Windows (anglais si elle n'est pas proposée).
 language = %s
-# Mise à jour automatique : vérification quotidienne des versions signées publiées.
+%s
 auto_update = %t
-`, VersionFormat, quote(c.SiteURL), quote(c.WowDir), c.StartWithWindows, c.PollSeconds, quote(c.Language), c.AutoUpdate)
+`, VersionFormat, quote(c.SiteURL), quote(c.WowDir), commentaireDemarrage(), c.StartWithWindows, c.PollSeconds, quote(c.Language), commentaireMaj(), c.AutoUpdate)
 	tmp := path + ".tmp"
 	if err := os.WriteFile(tmp, []byte(body), 0o600); err != nil {
 		return err
@@ -290,4 +297,16 @@ auto_update = %t
 // plus (redirigée vers /data-sources/contribute depuis la PR #198 du site).
 func PageCompte(site string) string {
 	return strings.TrimRight(site, "/") + "/account"
+}
+
+// cheminWindows : le chemin commence par une lettre de lecteur (« C:\ », « d:/ »).
+// Sert hors Windows à repérer un config.toml repris de Windows (platform_other.go) ;
+// compilé partout pour être testé partout.
+func cheminWindows(p string) bool {
+	p = strings.TrimSpace(p)
+	if len(p) < 3 || p[1] != ':' || (p[2] != '\\' && p[2] != '/') {
+		return false
+	}
+	l := p[0] | 0x20
+	return l >= 'a' && l <= 'z'
 }

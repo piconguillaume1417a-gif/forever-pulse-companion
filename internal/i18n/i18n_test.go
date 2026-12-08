@@ -208,6 +208,7 @@ var latinPermis = map[string]bool{
 	"wow_dir": true, "_retail_": true, "_classic_beta_": true, "/reload": true, "reload": true,
 	"forever-pulse.com": true, "forever-pulse.com/account/companion": true,
 	"_": true, "WTF": true, "Account": true, "SavedVariables": true,
+	"local/bin": true, // ~/.local/bin, dossier Linux cité tel quel
 }
 
 func TestCoreen(t *testing.T) {

@@ -4,16 +4,23 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"runtime"
 	"testing"
 )
 
 func TestAllerRetour(t *testing.T) {
 	p := filepath.Join(t.TempDir(), "config.toml")
 	c, err := Load(p) // absent : créé avec les défauts
-	if err != nil || c.WowDir != `C:\Program Files (x86)\World of Warcraft` {
+	if err != nil || c.WowDir != Defaults().WowDir {
 		t.Fatal(c, err)
 	}
-	c.SiteURL, c.StartWithWindows, c.WowDir, c.Language = "https://exemple.test", true, `D:\Jeux\World of Warcraft`, "en"
+	// Hors Windows, un chemin à lettre de lecteur est repris d'une config Windows et
+	// remplacé au chargement (platform_other.go) : le dossier y est un chemin POSIX.
+	autre := `D:\Jeux\World of Warcraft`
+	if runtime.GOOS != "windows" {
+		autre = "/srv/jeux/World of Warcraft"
+	}
+	c.SiteURL, c.StartWithWindows, c.WowDir, c.Language = "https://exemple.test", true, autre, "en"
 	if err := Save(p, c); err != nil {
 		t.Fatal(err)
 	}
@@ -24,8 +31,8 @@ func TestAllerRetour(t *testing.T) {
 }
 
 func TestDemarrageCocheParDefautEtMigration(t *testing.T) {
-	if !Defaults().StartWithWindows {
-		t.Fatal("lancer au démarrage doit être coché par défaut")
+	if Defaults().StartWithWindows != (runtime.GOOS == "windows") {
+		t.Fatal("lancer au démarrage : coché par défaut sous Windows seulement")
 	}
 	base := t.TempDir()
 	ancien, nouveau := filepath.Join(base, "wowsync"), filepath.Join(base, "Companion")
@@ -74,7 +81,7 @@ func TestConfig01DemarrageRecoche(t *testing.T) {
 	// Fichier écrit par la version 0.1 : pas de config_version, false par défaut.
 	_ = os.WriteFile(p, []byte("# wowsync\nsite_url = 'https://exemple.test'\nstart_with_windows = false\npoll_seconds = 2\n"), 0o600)
 	c, err := Load(p)
-	if err != nil || !c.StartWithWindows || c.SiteURL != "https://exemple.test" {
+	if err != nil || c.StartWithWindows != defaultStartAtLogin() || c.SiteURL != "https://exemple.test" {
 		t.Fatal(c, err)
 	}
 	// Décoché ensuite dans la fenêtre : le choix est conservé.
@@ -131,6 +138,24 @@ func TestPageCompteMeneAuPanneauDesInstallations(t *testing.T) {
 	for _, site := range []string{SiteDefaut, SiteDefaut + "/"} {
 		if got := PageCompte(site); got != "https://forever-pulse.com/account" {
 			t.Fatalf("%q : %q", site, got)
+		}
+	}
+}
+
+func TestCheminWindows(t *testing.T) {
+	for p, want := range map[string]bool{
+		`C:\Program Files (x86)\World of Warcraft`: true,
+		`d:\Jeux\World of Warcraft`:                true,
+		`E:/Games/WoW`:                             true,
+		` Z:\home\joueur\Games`:                    true,
+		`/home/joueur/Games/World of Warcraft`:     false,
+		`~/Games/World of Warcraft`:                false,
+		`C:`:                                       false,
+		`1:\x`:                                     false,
+		``:                                         false,
+	} {
+		if got := cheminWindows(p); got != want {
+			t.Errorf("cheminWindows(%q) = %t, attendu %t", p, got, want)
 		}
 	}
 }

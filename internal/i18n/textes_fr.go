@@ -124,7 +124,8 @@ var fr = map[string]string{
 	"menu.update":     "Redémarrer pour mettre à jour (%s)",
 
 	// Réglages
-	"autostart.fail": "Réglage impossible : %s",
+	"autostart.fail":   "Réglage impossible : %s",
+	"autostart.unsafe": "le programme est dans un dossier temporaire ou modifiable par d’autres comptes. Déplacez-le dans un dossier à vous (par exemple ~/.local/bin), puis réessayez.",
 
 	// Effacer
 	"wipe.confirm": "Effacer les données locales ?\n\nLa file d'envoi (y compris les lots pas encore envoyés), le cumul des personnages observés et la liste des fichiers déjà lus seront supprimés de ce PC.\n\nLe jeton, les réglages et les données déjà reçues par le site sont conservés.",

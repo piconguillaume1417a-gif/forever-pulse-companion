@@ -154,3 +154,27 @@ func Court(l Lang) string {
 	}
 	return parCode[EN].court
 }
+
+// LanguesEnvironnement : les langues d'un système POSIX dans l'ordre où gettext
+// les lit (LANGUAGE, puis LC_ALL, LC_MESSAGES, LANG), sans jeu de caractères ni
+// variante (« fr_FR.UTF-8@euro » → « fr_FR ») ; « C » et « POSIX » sont ignorés.
+// Ce sont les étiquettes que Choisie passe à DepuisSysteme.
+func LanguesEnvironnement(getenv func(string) string) []string {
+	var out []string
+	ajoute := func(v string) {
+		v, _, _ = strings.Cut(v, ".")
+		v, _, _ = strings.Cut(v, "@")
+		v = strings.TrimSpace(v)
+		if v == "" || v == "C" || v == "POSIX" {
+			return
+		}
+		out = append(out, v)
+	}
+	for _, v := range strings.Split(getenv("LANGUAGE"), ":") {
+		ajoute(v)
+	}
+	for _, k := range []string{"LC_ALL", "LC_MESSAGES", "LANG"} {
+		ajoute(getenv(k))
+	}
+	return out
+}

@@ -15,6 +15,7 @@ import (
 	"io"
 	"net/http"
 	"net/url"
+	"runtime"
 	"strings"
 	"time"
 
@@ -114,7 +115,7 @@ func (c *Client) call(ctx context.Context, r Record, operation string) (Result, 
 	if e != nil {
 		return Result{}, errors.New("invalid_site")
 	}
-	b, _ := json.Marshal(map[string]string{"operation": operation, "request_id": r.ID, "verifier": r.Verifier, "label": "Windows PC"})
+	b, _ := json.Marshal(map[string]string{"operation": operation, "request_id": r.ID, "verifier": r.Verifier, "label": LibelleAppareil(runtime.GOOS)})
 	req, e := http.NewRequestWithContext(ctx, "POST", endpoint, bytes.NewReader(b))
 	if e != nil {
 		return Result{}, errors.New("network")
@@ -367,4 +368,13 @@ func minTime(a, b time.Time) time.Time {
 		return a
 	}
 	return b
+}
+
+// LibelleAppareil : nom de l'installation montré sur la page du compte du site
+// (« Windows PC » inchangé sous Windows).
+func LibelleAppareil(goos string) string {
+	if goos == "windows" {
+		return "Windows PC"
+	}
+	return "Linux PC"
 }

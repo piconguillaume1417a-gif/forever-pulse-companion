@@ -31,6 +31,7 @@ import (
 	"net"
 	"net/http"
 	"net/url"
+	"runtime"
 	"strconv"
 	"strings"
 	"time"
@@ -192,7 +193,7 @@ func (s *Sender) envoie(ctx context.Context, token string, body []byte, route, s
 	req.Header.Set("Authorization", "Bearer "+token)
 	req.Header.Set("X-Source", source)
 	req.Header.Set("X-Schema", schema)
-	req.Header.Set("User-Agent", "wowsync/"+s.Version)
+	req.Header.Set("User-Agent", UserAgent(s.Version, runtime.GOOS))
 	resp, err := s.Client.Do(req)
 	if err != nil {
 		return Resultat{Verdict: Panne, Detail: i18n.T("err.network", scrub(err.Error(), token))}
@@ -424,4 +425,14 @@ func Backoff(echecs int) time.Duration {
 		d = 30 * time.Minute
 	}
 	return d
+}
+
+// UserAgent : « wowsync/<version> » sous Windows, inchangé ; ailleurs le système
+// suit entre parenthèses (« wowsync/0.10.0-rc.20 (linux) »), pour que le site
+// distingue les envois des Compagnons Linux.
+func UserAgent(version, goos string) string {
+	if goos == "windows" {
+		return "wowsync/" + version
+	}
+	return "wowsync/" + version + " (" + goos + ")"
 }

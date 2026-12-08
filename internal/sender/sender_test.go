@@ -289,3 +289,12 @@ func TestDetailSansJeton(t *testing.T) {
 		t.Fatalf("jeton dans le détail : %s", r.Detail)
 	}
 }
+
+func TestUserAgent(t *testing.T) {
+	if got := UserAgent("0.10.0-rc.20", "windows"); got != "wowsync/0.10.0-rc.20" {
+		t.Fatalf("windows : %q", got)
+	}
+	if got := UserAgent("0.10.0-rc.20", "linux"); got != "wowsync/0.10.0-rc.20 (linux)" {
+		t.Fatalf("linux : %q", got)
+	}
+}

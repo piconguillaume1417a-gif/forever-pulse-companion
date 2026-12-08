@@ -125,7 +125,8 @@ var zhCN = map[string]string{
 	"menu.update":     "重启以更新（%s）",
 
 	// Réglages
-	"autostart.fail": "无法更改设置：%s",
+	"autostart.fail":   "无法更改设置：%s",
+	"autostart.unsafe": "程序位于临时文件夹，或可被其他账户修改的文件夹中。请将其移到你自己的文件夹（例如 ~/.local/bin）后重试。",
 
 	// Effacer
 	"wipe.confirm": "要清除本地数据吗？\n\n上传队列（包括尚未发送的批次）、观测到的角色的累计计数以及已读取文件列表将从此电脑中删除。\n\n令牌、设置以及网站已收到的数据将会保留。",

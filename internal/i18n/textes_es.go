@@ -125,7 +125,8 @@ var es = map[string]string{
 	"menu.update":     "Reiniciar para actualizar (%s)",
 
 	// Réglages
-	"autostart.fail": "No se pudo cambiar el ajuste: %s",
+	"autostart.fail":   "No se pudo cambiar el ajuste: %s",
+	"autostart.unsafe": "el programa está en una carpeta temporal o que otras cuentas pueden modificar. Muévelo a una carpeta propia (por ejemplo ~/.local/bin) y vuelve a intentarlo.",
 
 	// Effacer
 	"wipe.confirm": "¿Borrar los datos locales?\n\nSe eliminarán de este PC la cola de envío (incluidos los lotes aún no enviados), el recuento de personajes observados y la lista de archivos ya leídos.\n\nSe conservan el token, los ajustes y los datos que el sitio ya ha recibido.",

@@ -125,7 +125,8 @@ var de = map[string]string{
 	"menu.update":     "Zum Aktualisieren neu starten (%s)",
 
 	// Réglages
-	"autostart.fail": "Die Einstellung konnte nicht geändert werden: %s",
+	"autostart.fail":   "Die Einstellung konnte nicht geändert werden: %s",
+	"autostart.unsafe": "das Programm liegt in einem temporären Ordner oder in einem, den andere Konten ändern können. Verschiebe es in einen eigenen Ordner (zum Beispiel ~/.local/bin) und versuche es erneut.",
 
 	// Effacer
 	"wipe.confirm": "Lokale Daten löschen?\n\nDie Upload-Warteschlange (einschließlich noch nicht gesendeter Pakete), der Zähler der beobachteten Charaktere und die Liste der bereits gelesenen Dateien werden von diesem PC gelöscht.\n\nToken, Einstellungen und die bereits von der Website empfangenen Daten bleiben erhalten.",
