@@ -23,7 +23,10 @@ func TestFallbackVaultWithoutSecretTool(t *testing.T) {
 	if err != nil || got != jeton {
 		t.Fatalf("Get = %q, %v", got, err)
 	}
-	p := fallbackPath(Target)
+	p, err := fallbackPath(Target)
+	if err != nil {
+		t.Fatal(err)
+	}
 	b, err := os.ReadFile(p)
 	if err != nil || strings.TrimSpace(string(b)) != jeton {
 		t.Fatalf("fichier de secours : %q, %v", b, err)
@@ -49,7 +52,10 @@ func TestFallbackTightensExistingPermissions(t *testing.T) {
 	t.Setenv("PATH", "")
 	t.Setenv("WOWSYNC_TOKEN", "")
 
-	p := fallbackPath(Target)
+	p, err := fallbackPath(Target)
+	if err != nil {
+		t.Fatal(err)
+	}
 	if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
 		t.Fatal(err)
 	}
@@ -75,5 +81,52 @@ func TestEnvironmentTokenWins(t *testing.T) {
 	t.Setenv("WOWSYNC_TOKEN", jeton)
 	if got, err := Get(); err != nil || got != jeton {
 		t.Fatalf("Get = %q, %v", got, err)
+	}
+}
+
+// Sans dossier de configuration connu, aucun secours dans /tmp.
+func TestNoFallbackOutsideConfigDir(t *testing.T) {
+	t.Setenv("HOME", "")
+	t.Setenv("XDG_CONFIG_HOME", "")
+	t.Setenv("PATH", "")
+	t.Setenv("WOWSYNC_TOKEN", "")
+	if _, err := fallbackPath(Target); err == nil {
+		t.Fatal("fallbackPath doit échouer sans dossier de configuration")
+	}
+	if err := Set("fpc_DDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDD"); err == nil {
+		t.Fatal("Set ne doit pas écrire hors du dossier de configuration")
+	}
+}
+
+// Un fichier de secours lisible par d'autres, ou un lien, n'est jamais lu.
+func TestFallbackRefusesWideOrLinkedFile(t *testing.T) {
+	cfg := t.TempDir()
+	t.Setenv("XDG_CONFIG_HOME", cfg)
+	t.Setenv("PATH", "")
+	t.Setenv("WOWSYNC_TOKEN", "")
+	p, err := fallbackPath(Target)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(filepath.Dir(p), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	const jeton = "fpc_EEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEE"
+	if err := os.WriteFile(p, []byte(jeton), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := Get(); err != ErrAbsent {
+		t.Fatalf("fichier 0644 lu : %v", err)
+	}
+	ailleurs := filepath.Join(cfg, "ailleurs.tok")
+	if err := os.WriteFile(ailleurs, []byte(jeton), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	_ = os.Remove(p)
+	if err := os.Symlink(ailleurs, p); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := Get(); err != ErrAbsent {
+		t.Fatalf("lien suivi : %v", err)
 	}
 }
