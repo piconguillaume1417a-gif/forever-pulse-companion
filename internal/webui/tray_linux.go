@@ -23,6 +23,8 @@ type Item struct {
 	Toggle    bool
 	Separator bool
 	Default   bool
+	Radio     bool   // case ronde (liste des langues) ; Checked la coche
+	Sous      []Item // sous-menu (liste des langues, rc.18)
 }
 
 type pixmap struct {
@@ -253,10 +255,16 @@ func (m *dbusMenu) renouveler() uint32 {
 		return m.revision
 	}
 	items := m.t.Menu()
-	m.ids = make(map[int32]Item, len(items))
+	m.ids = map[int32]Item{}
 	if m.cles == nil {
 		m.cles = map[string]int32{}
 	}
+	m.layout = dbusLayout{ID: 0, Properties: map[string]dbus.Variant{"children-display": dbus.MakeVariant("submenu")}, Children: m.enfants(items)}
+	return m.revision
+}
+
+// enfants : les lignes d'un menu et, pour chacune, son sous-menu (m.mu tenu).
+func (m *dbusMenu) enfants(items []Item) []dbus.Variant {
 	var enfants []dbus.Variant
 	for _, it := range items {
 		cle := it.Key
@@ -274,10 +282,46 @@ func (m *dbusMenu) renouveler() uint32 {
 		}
 		m.ids[id] = it
 		layout := dbusLayout{ID: id, Properties: proprietes(it)}
+		if len(it.Sous) > 0 {
+			layout.Children = m.enfants(it.Sous)
+		}
 		enfants = append(enfants, dbus.MakeVariant(layout))
 	}
-	m.layout = dbusLayout{ID: 0, Properties: map[string]dbus.Variant{"children-display": dbus.MakeVariant("submenu")}, Children: enfants}
-	return m.revision
+	return enfants
+}
+
+// trouver : le nœud id de la disposition ou de ses sous-menus.
+func trouver(l dbusLayout, id int32) (dbusLayout, bool) {
+	if l.ID == id {
+		return l, true
+	}
+	for _, v := range l.Children {
+		if c, ok := v.Value().(dbusLayout); ok {
+			if r, ok := trouver(c, id); ok {
+				return r, true
+			}
+		}
+	}
+	return dbusLayout{}, false
+}
+
+// tronquer : la disposition jusqu'à depth niveaux d'enfants (-1 : tous).
+func tronquer(l dbusLayout, depth int32) dbusLayout {
+	if depth == 0 {
+		l.Children = nil
+		return l
+	}
+	if len(l.Children) == 0 {
+		return l
+	}
+	enfants := make([]dbus.Variant, 0, len(l.Children))
+	for _, v := range l.Children {
+		if c, ok := v.Value().(dbusLayout); ok {
+			enfants = append(enfants, dbus.MakeVariant(tronquer(c, depth-1)))
+		}
+	}
+	l.Children = enfants
+	return l
 }
 
 func (m *dbusMenu) GetLayout(parentID int32, depth int32, props []string) (uint32, dbusLayout, *dbus.Error) {
@@ -287,14 +331,11 @@ func (m *dbusMenu) GetLayout(parentID int32, depth int32, props []string) (uint3
 		m.revision++
 		m.layout = dbusLayout{ID: 0, Properties: map[string]dbus.Variant{"children-display": dbus.MakeVariant("submenu")}}
 	}
-	if parentID != 0 {
-		return m.revision, dbusLayout{ID: parentID}, nil // pas de sous-menu
+	layout, ok := trouver(m.layout, parentID)
+	if !ok {
+		return m.revision, dbusLayout{ID: parentID, Properties: map[string]dbus.Variant{}}, nil
 	}
-	layout := m.layout
-	if depth == 0 {
-		layout.Children = nil
-	}
-	return m.revision, layout, nil
+	return m.revision, tronquer(layout, depth), nil
 }
 
 func (m *dbusMenu) GetGroupProperties(ids []int32, props []string) ([]groupProps, *dbus.Error) {
@@ -348,8 +389,15 @@ func proprietes(it Item) map[string]dbus.Variant {
 			p["is-default"] = dbus.MakeVariant(true)
 		}
 	}
-	if it.Toggle && !it.Separator {
+	if len(it.Sous) > 0 {
+		p["children-display"] = dbus.MakeVariant("submenu")
+		p["enabled"] = dbus.MakeVariant(true)
+	}
+	if (it.Toggle || it.Radio) && !it.Separator {
 		p["toggle-type"] = dbus.MakeVariant("checkmark")
+		if it.Radio {
+			p["toggle-type"] = dbus.MakeVariant("radio")
+		}
 		if it.Checked {
 			p["toggle-state"] = dbus.MakeVariant(int32(1))
 		} else {

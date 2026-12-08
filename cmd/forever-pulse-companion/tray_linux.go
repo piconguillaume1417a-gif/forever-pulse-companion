@@ -67,7 +67,9 @@ func runTray(dataDir string, hidden bool, apresMaj int) error {
 		f.Close()
 	}
 	log.Printf("démarrage, version %s%s", app.Version, map[bool]string{true: ", sans fenêtre", false: ""}[hidden])
-	i18n.Set(i18n.Choisie(cfg.Language))
+	// Sans langue choisie, celle du système (LANGUAGE, LC_ALL, LC_MESSAGES, LANG),
+	// comme la langue de Windows sous Windows (rc.18).
+	i18n.Set(i18n.Choisie(cfg.Language, i18n.LanguesEnvironnement(os.Getenv)...))
 
 	a, err := app.New(st, log, sender.New(cfg.SiteURL, app.Version))
 	if err != nil {
@@ -333,6 +335,7 @@ func runTray(dataDir string, hidden bool, apresMaj int) error {
 			webui.Item{Key: "installations", Label: i18n.T("btn.installations"), Action: func() { webui.Open(companionURL) }},
 			webui.Item{Key: "log", Label: i18n.T("btn.log"), Action: func() { webui.OpenLog(log.Path()) }},
 			webui.Item{Key: "dir", Label: i18n.T("menu.dir"), Action: func() { w.PostShow(); choisirDossier() }},
+			webui.Item{Key: "language", Label: libelleLangues(), Sous: menuLangues(langue)},
 			webui.Item{Key: "autostart", Label: i18n.T("win.autostart"), Toggle: true, Checked: webui.StartsWithWindows(), Action: func() {
 				on := !webui.StartsWithWindows()
 				demarrage(on)
@@ -575,4 +578,29 @@ func supprimeExe() {
 		return
 	}
 	_ = os.Remove(exe) // Linux permet d'effacer un programme en cours d'exécution
+}
+
+// libelleLangues : « Langue », suivi de « (Language) » hors de l'anglais, pour qui
+// ne lit pas la langue affichée (comme sous Windows).
+func libelleLangues() string {
+	if i18n.Get() == i18n.EN {
+		return i18n.T("menu.language")
+	}
+	return i18n.T("menu.language") + " (Language)"
+}
+
+// menuLangues : une ligne par langue, écrite dans sa propre langue ; la langue
+// affichée est cochée.
+func menuLangues(choisir func(i18n.Lang)) []webui.Item {
+	var items []webui.Item
+	for _, l := range i18n.Toutes {
+		l := l
+		items = append(items, webui.Item{Key: "language-" + string(l), Label: i18n.Nom(l), Radio: true,
+			Checked: l == i18n.Get(), Action: func() {
+				if l != i18n.Get() {
+					choisir(l)
+				}
+			}})
+	}
+	return items
 }

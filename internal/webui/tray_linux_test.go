@@ -43,3 +43,39 @@ func TestPixmapsAreARGB32(t *testing.T) {
 		}
 	}
 }
+
+// rc.18 : la liste des langues est un sous-menu ; GetLayout le sert par son
+// identifiant et coupe la profondeur demandée.
+func TestSousMenuLangues(t *testing.T) {
+	menu := &dbusMenu{t: &Tray{}}
+	menu.t.Menu = func() []Item {
+		return []Item{
+			{Key: "open", Label: "Open", Action: func() {}},
+			{Key: "language", Label: "Language", Sous: []Item{
+				{Key: "language-en", Label: "English", Radio: true, Checked: true, Action: func() {}},
+				{Key: "language-fr", Label: "Français", Radio: true, Action: func() {}},
+			}},
+		}
+	}
+	menu.renouveler()
+	idLangue := menu.cles["language"]
+	idFR := menu.cles["language-fr"]
+	_, racine, _ := menu.GetLayout(0, 1, nil)
+	if len(racine.Children) != 2 {
+		t.Fatalf("racine : %d enfants", len(racine.Children))
+	}
+	if c := racine.Children[1].Value().(dbusLayout); len(c.Children) != 0 {
+		t.Fatalf("profondeur 1 : le sous-menu ne doit pas être servi (%d)", len(c.Children))
+	}
+	_, sous, _ := menu.GetLayout(idLangue, -1, nil)
+	if sous.ID != idLangue || len(sous.Children) != 2 {
+		t.Fatalf("sous-menu : %+v", sous)
+	}
+	if v := proprietes(menu.ids[idLangue])["children-display"].Value(); v != "submenu" {
+		t.Fatalf("children-display = %v", v)
+	}
+	p := proprietes(menu.ids[idFR])
+	if p["toggle-type"].Value() != "radio" || p["toggle-state"].Value() != int32(0) {
+		t.Fatalf("Français : %v", p)
+	}
+}
