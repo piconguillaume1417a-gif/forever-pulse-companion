@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"runtime"
 	"testing"
 )
 
@@ -13,7 +14,13 @@ func TestAllerRetour(t *testing.T) {
 	if err != nil || c.WowDir != Defaults().WowDir {
 		t.Fatal(c, err)
 	}
-	c.SiteURL, c.StartWithWindows, c.WowDir, c.Language = "https://exemple.test", true, `D:\Jeux\World of Warcraft`, "en"
+	// Hors Windows, un chemin à lettre de lecteur est repris d'une config Windows et
+	// remplacé au chargement (platform_other.go) : le dossier y est un chemin POSIX.
+	autre := `D:\Jeux\World of Warcraft`
+	if runtime.GOOS != "windows" {
+		autre = "/srv/jeux/World of Warcraft"
+	}
+	c.SiteURL, c.StartWithWindows, c.WowDir, c.Language = "https://exemple.test", true, autre, "en"
 	if err := Save(p, c); err != nil {
 		t.Fatal(err)
 	}
