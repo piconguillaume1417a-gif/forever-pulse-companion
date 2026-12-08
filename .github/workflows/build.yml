@@ -71,7 +71,9 @@ jobs:
   linux:
     # Linux : fenêtre WebKitGTK et icône StatusNotifierItem (cgo, Linux seulement).
     # Le job Windows ci-dessus reste en CGO_ENABLED=0 et inchangé.
-    runs-on: ubuntu-24.04
+    # ubuntu-22.04 : glibc 2.35, le binaire tourne aussi sur les distributions
+    # plus anciennes que la machine de build (Ubuntu 22.04+, Debian 12+, Fedora 36+).
+    runs-on: ubuntu-22.04
     env:
       CGO_ENABLED: '1'
     steps:
@@ -97,11 +99,16 @@ jobs:
           if [ "$got" != "$v" ]; then echo "version $got, expected $v"; exit 1; fi
           ldd dist/forever-pulse-companion/forever-pulse-companion | grep -E 'webkit2gtk-4\.1|gtk-3'
           cp docs/LINUX.md dist/forever-pulse-companion/
-          tar -C dist -czf "dist/ForeverPulseCompanion-$v-linux-amd64.tar.gz" forever-pulse-companion
+          objdump -T dist/forever-pulse-companion/forever-pulse-companion | grep -o 'GLIBC_[0-9.]*' | sort -uV | tail -1
+          # Nom stable : le site peut viser releases/latest/download/<nom> comme pour Windows.
+          tar -C dist --owner=0 --group=0 --numeric-owner -czf dist/ForeverPulseCompanion-linux-amd64.tar.gz forever-pulse-companion
+          (cd dist && sha256sum ForeverPulseCompanion-linux-amd64.tar.gz > ForeverPulseCompanion-linux-amd64.tar.gz.sha256)
       - name: Hashes
-        run: sha256sum dist/*.tar.gz dist/forever-pulse-companion/forever-pulse-companion
+        run: cat dist/*.sha256 && sha256sum dist/forever-pulse-companion/forever-pulse-companion
       - uses: actions/upload-artifact@v4
         with:
           name: ForeverPulseCompanion-linux-amd64
-          path: dist/*.tar.gz
+          path: |
+            dist/ForeverPulseCompanion-linux-amd64.tar.gz
+            dist/ForeverPulseCompanion-linux-amd64.tar.gz.sha256
           if-no-files-found: error
