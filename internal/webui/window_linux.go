@@ -168,6 +168,8 @@ func (w *Window) SetEtat(m vue.Modele) {
 	// Le réglage « lancer à la connexion » ne fait pas partie de l'état du
 	// moteur : il est conservé d'une mise à jour à l'autre, comme sous Windows.
 	m.Demarrage = w.modele.Demarrage
+	// rc.18 : la liste dépliée des périmètres est un état de la fenêtre.
+	m.PorteesOuvertes, m.PorteesDebut, m.PorteesMax = w.modele.PorteesOuvertes, w.modele.PorteesDebut, w.modele.PorteesMax
 	w.modele = m
 	w.mu.Unlock()
 	w.publishLater()
@@ -182,8 +184,28 @@ func (w *Window) SetChecked(on bool) {
 
 func (w *Window) publishLater() { w.callAsync(w.publish) }
 
+// margeCadre : barre de titre et bords que le gestionnaire de fenêtres ajoute
+// autour de la zone cliente (pixels logiques).
+const margeCadre = 48
+
+// limiterListe : lignes que la liste dépliée peut montrer dans l'espace de travail
+// de l'écran (hEcran pixels logiques, 0 : inconnu), puis première ligne bornée
+// (w.mu tenu). Même règle que la fenêtre Windows.
+func (w *Window) limiterListe(hEcran int) {
+	w.modele.PorteesMax = 0
+	if hEcran > margeCadre {
+		w.modele.PorteesMax = vue.LignesPossibles(w.modele, hEcran-margeCadre)
+	}
+	w.modele.PorteesDebut = w.modele.DefilerPortees(0)
+}
+
 func (w *Window) publish() {
+	hEcran := 0
+	if p := w.pointeur(); p != nil {
+		hEcran = int(C.fpc_workarea_height(p))
+	}
 	w.mu.Lock()
+	w.limiterListe(hEcran)
 	m := w.modele
 	occ := make(map[int]bool, len(w.occupe))
 	for k, v := range w.occupe {
@@ -286,14 +308,14 @@ func (w *Window) activate(id int) {
 		if w.OnToggle != nil {
 			go w.OnToggle(on)
 		}
-	case vue.LangueFR, vue.LangueEN:
-		l := i18n.FR
-		if id == vue.LangueEN {
-			l = i18n.EN
-		}
-		if l != i18n.Get() && w.OnLangue != nil {
-			go w.OnLangue(l)
-		}
+	case vue.Langue:
+		w.menuLangues()
+	case vue.Autres:
+		w.mu.Lock()
+		w.modele.PorteesOuvertes = !w.modele.PorteesOuvertes
+		w.modele.PorteesDebut = 0
+		w.mu.Unlock()
+		w.publishLater()
 	case vue.Reduire:
 		w.Iconify()
 	default:
@@ -317,6 +339,73 @@ func (w *Window) activate(id int) {
 			}()
 			w.OnCommand(id)
 		}()
+	}
+}
+
+// menuLangues ouvre sous le bouton du sélecteur la liste de toutes les langues,
+// chacune écrite dans sa propre langue ; la langue affichée est cochée. La page
+// renvoie « langue » avec le code choisi.
+func (w *Window) menuLangues() {
+	type ligne struct {
+		Code  string `json:"code"`
+		Label string `json:"label"`
+		Coche bool   `json:"checked"`
+	}
+	var r vue.Rect
+	w.mu.Lock()
+	for _, z := range w.zones {
+		if z.ID == vue.Langue {
+			r = z.R
+		}
+	}
+	w.mu.Unlock()
+	menu := struct {
+		Items []ligne  `json:"items"`
+		R     vue.Rect `json:"r"`
+	}{R: r}
+	for _, l := range i18n.Toutes {
+		menu.Items = append(menu.Items, ligne{string(l), i18n.Nom(l), l == i18n.Get()})
+	}
+	b, err := json.Marshal(menu)
+	if err != nil {
+		return
+	}
+	js := "window.fpc.menuLangues(" + string(b) + ")"
+	w.callAsync(func() { w.eval(js) })
+}
+
+// choisirLangue : langue choisie dans la liste de la page.
+func (w *Window) choisirLangue(code string) {
+	l, ok := i18n.Parse(code)
+	if !ok || l == i18n.Get() || w.OnLangue == nil {
+		return
+	}
+	go w.OnLangue(l)
+}
+
+// surListe : le point (pixels logiques) est sur la liste des périmètres.
+func (w *Window) surListe(x, y int) bool {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	for _, z := range w.zones {
+		if (z.ID == vue.ListePortees || z.ID == vue.Autres) && z.R.Contient(x, y) {
+			return true
+		}
+	}
+	return false
+}
+
+// defiler : fait défiler la liste dépliée des périmètres de pas lignes.
+func (w *Window) defiler(pas int) {
+	w.mu.Lock()
+	avant := w.modele.PorteesDebut
+	if w.modele.PorteesOuvertes {
+		w.modele.PorteesDebut = w.modele.DefilerPortees(pas)
+	}
+	change := w.modele.PorteesDebut != avant
+	w.mu.Unlock()
+	if change {
+		w.publishLater()
 	}
 }
 
@@ -540,6 +629,10 @@ func goWebuiMessage(cmsg *C.char) {
 		Press        int    `json:"press"`
 		Focus        int    `json:"focus"`
 		FocusVisible bool   `json:"focusVisible"`
+		Code         string `json:"code"`
+		Pas          int    `json:"pas"`
+		X            int    `json:"x"`
+		Y            int    `json:"y"`
 	}
 	if err := json.Unmarshal([]byte(C.GoString(cmsg)), &m); err != nil {
 		return
@@ -561,6 +654,14 @@ func goWebuiMessage(cmsg *C.char) {
 		go w.activate(m.ID)
 	case "escape":
 		w.Iconify()
+	case "langue":
+		w.choisirLangue(m.Code)
+	case "molette": // molette ou pavé tactile : seulement sur la liste des périmètres
+		if w.surListe(m.X, m.Y) {
+			w.defiler(m.Pas)
+		}
+	case "defiler": // Page précédente / Page suivante
+		w.defiler(m.Pas)
 	}
 }
 

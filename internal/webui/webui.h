@@ -17,6 +17,7 @@ void fpc_run(FpcView *v);
 void fpc_quit(FpcView *v);
 void fpc_eval(FpcView *v, const char *js);
 void fpc_dispatch(FpcView *v, guint64 id);
+int fpc_workarea_height(FpcView *v);
 
 char *fpc_choose_folder(FpcView *v, const char *title, const char *initial);
 int fpc_confirm(FpcView *v, const char *text, const char *action);

@@ -11,6 +11,8 @@
     --texte: #1a1d2b;
     --carte: #ffffff;
     --bord: #e1e4ee;
+    --survol: #e8ebf6;
+    --accent: #5b5bd6;
   }
   html, body { margin: 0; padding: 0; overflow: hidden; background: var(--fond); }
   body { width: 440px; }
@@ -23,11 +25,26 @@
     box-shadow: 0 4px 16px rgba(0,0,0,.35);
   }
   #bulle.sombre { background: rgba(238, 239, 246, .98); color: #1a1d2b; border-color: rgba(0,0,0,.15); }
+  /* Liste des langues (rc.18) : ouverte sous le bouton du sélecteur. */
+  #menu {
+    position: fixed; z-index: 20; display: none; min-width: 160px; overflow-y: auto;
+    margin: 0; padding: 4px; list-style: none; border-radius: 8px; box-sizing: border-box;
+    font: 13px/1.2 system-ui, "Segoe UI", "Noto Sans", "Noto Sans CJK SC", "Noto Sans CJK KR", sans-serif;
+    background: var(--carte); color: var(--texte); border: 1px solid var(--bord);
+    box-shadow: 0 6px 20px rgba(0,0,0,.28);
+  }
+  #menu li {
+    display: flex; align-items: center; gap: 8px; height: 28px; padding: 0 10px 0 6px;
+    border-radius: 6px; cursor: pointer; white-space: nowrap;
+  }
+  #menu li .coche { width: 16px; text-align: center; color: var(--accent); }
+  #menu li.actif { background: var(--survol); }
 </style>
 </head>
 <body>
 <canvas id="ecran" tabindex="0" aria-label="Forever Pulse Companion"></canvas>
 <div id="bulle" role="tooltip"></div>
+<ul id="menu" role="menu" tabindex="-1" aria-label="Language"></ul>
 <script>
 "use strict";
 
@@ -194,6 +211,16 @@ function icone(g, r) {
       ctx.closePath();
       ctx.moveTo(cx, cy - s * .10); ctx.lineTo(cx, cy + s * .12); ctx.stroke();
       ctx.beginPath(); ctx.arc(cx, cy + s * .24, Math.max(1, s * .045), 0, Math.PI * 2); ctx.fill(); break;
+    case "\ue70d": // chevron vers le bas
+      ctx.moveTo(cx - s * .30, cy - s * .14);
+      ctx.lineTo(cx, cy + s * .16);
+      ctx.lineTo(cx + s * .30, cy - s * .14);
+      ctx.stroke(); break;
+    case "\ue70e": // chevron vers le haut
+      ctx.moveTo(cx - s * .30, cy + s * .14);
+      ctx.lineTo(cx, cy - s * .16);
+      ctx.lineTo(cx + s * .30, cy + s * .14);
+      ctx.stroke(); break;
     case "\ue8b7": // dossier ouvert
       ctx.moveTo(cx - s * .36, cy - s * .26);
       ctx.lineTo(cx - s * .08, cy - s * .26);
@@ -336,6 +363,12 @@ canvas.addEventListener("mouseup", e => {
 });
 
 function touche(e) {
+  if (menuOuvert()) { toucheMenu(e); return; }
+  if (e.key === "PageUp" || e.key === "PageDown") {
+    poster({ t: "defiler", pas: e.key === "PageUp" ? -5 : 5 });
+    e.preventDefault();
+    return;
+  }
   const ids = focusables();
   if (ids.length === 0) return;
   let i = ids.indexOf(etat.focus);
@@ -360,6 +393,116 @@ function touche(e) {
 
 document.addEventListener("keydown", touche);
 
+// Molette et pavé tactile : un cran de liste tous les 40 pixels de défilement.
+// Go ne fait défiler que si le pointeur est sur la liste des périmètres.
+let cumulMolette = 0;
+canvas.addEventListener("wheel", e => {
+  const unite = e.deltaMode === 1 ? 16 : e.deltaMode === 2 ? etat.h : 1;
+  cumulMolette += e.deltaY * unite;
+  let pas = 0;
+  while (cumulMolette >= 40) { pas++; cumulMolette -= 40; }
+  while (cumulMolette <= -40) { pas--; cumulMolette += 40; }
+  if (pas !== 0) poster({ t: "molette", x: Math.round(e.clientX), y: Math.round(e.clientY), pas });
+  e.preventDefault();
+}, { passive: false });
+
+// Liste des langues.
+const menu = document.getElementById("menu");
+let menuActif = -1;
+let menuBouton = null;  // rectangle du bouton qui a ouvert la liste
+let fermeSurBouton = 0; // heure du clic qui a fermé la liste sur ce bouton
+
+function menuOuvert() { return menu.style.display === "block"; }
+
+function fermerMenu() {
+  if (!menuOuvert()) return;
+  menu.style.display = "none";
+  menu.textContent = "";
+  menuActif = -1;
+  canvas.focus();
+}
+
+function marquerMenu(i) {
+  const lignes = menu.querySelectorAll("li");
+  menuActif = Math.max(0, Math.min(lignes.length - 1, i));
+  lignes.forEach((li, j) => li.classList.toggle("actif", j === menuActif));
+  if (lignes[menuActif]) lignes[menuActif].scrollIntoView({ block: "nearest" });
+}
+
+function choisirMenu(i) {
+  const li = menu.querySelectorAll("li")[i];
+  const code = li ? li.dataset.code : "";
+  fermerMenu();
+  if (code) poster({ t: "langue", code });
+}
+
+function toucheMenu(e) {
+  const n = menu.querySelectorAll("li").length;
+  switch (e.key) {
+    case "ArrowDown": case "Tab": marquerMenu((menuActif + 1) % n); break;
+    case "ArrowUp": marquerMenu((menuActif - 1 + n) % n); break;
+    case "Home": marquerMenu(0); break;
+    case "End": marquerMenu(n - 1); break;
+    case "Enter": case " ": choisirMenu(menuActif); break;
+    case "Escape": fermerMenu(); break;
+    default: return;
+  }
+  e.preventDefault();
+}
+
+function ouvrirMenu(m) {
+  // Un clic sur le bouton pendant que la liste est ouverte la referme seulement.
+  if (Date.now() - fermeSurBouton < 600) { fermeSurBouton = 0; return; }
+  menuBouton = m.r || null;
+  menu.textContent = "";
+  let coche = 0;
+  (m.items || []).forEach((it, i) => {
+    const li = document.createElement("li");
+    li.setAttribute("role", "menuitemradio");
+    li.setAttribute("aria-checked", it.checked ? "true" : "false");
+    li.dataset.code = it.code;
+    const c = document.createElement("span");
+    c.className = "coche";
+    c.textContent = it.checked ? "\u2713" : "";
+    const t = document.createElement("span");
+    t.textContent = it.label;
+    li.append(c, t);
+    li.addEventListener("mousemove", () => { if (menuActif !== i) marquerMenu(i); });
+    li.addEventListener("mousedown", ev => ev.preventDefault());
+    li.addEventListener("click", () => choisirMenu(i));
+    if (it.checked) coche = i;
+    menu.appendChild(li);
+  });
+  bulle.style.display = "none";
+  menu.style.maxHeight = "";
+  menu.style.display = "block";
+  const r = m.r || { X: 0, Y: 0, W: 0, H: 0 }, marge = 4;
+  const b = menu.getBoundingClientRect();
+  let x = Math.min(r.X, etat.w - b.width - marge);
+  let y = r.Y + r.H + 2;
+  if (y + b.height + marge > etat.h) {
+    // Pas la place dessous : au-dessus du bouton, sinon contre le haut et défilante.
+    y = r.Y - 2 - b.height;
+    if (y < marge) {
+      y = marge;
+      menu.style.maxHeight = (etat.h - 2 * marge) + "px";
+    }
+  }
+  menu.style.left = Math.max(marge, x) + "px";
+  menu.style.top = y + "px";
+  marquerMenu(coche);
+  menu.focus();
+}
+
+document.addEventListener("mousedown", e => {
+  if (!menuOuvert() || menu.contains(e.target)) return;
+  const r = menuBouton;
+  if (r && e.clientX >= r.X && e.clientY >= r.Y && e.clientX < r.X + r.W && e.clientY < r.Y + r.H)
+    fermeSurBouton = Date.now();
+  fermerMenu();
+}, true);
+window.addEventListener("blur", fermerMenu);
+
 canvas.addEventListener("blur", () => {
   if (etat.focusVisible) { etat.focusVisible = false; envoyerInteraction(); }
 });
@@ -378,10 +521,15 @@ window.fpc = {
     etat.dark = !!m.dark;
     document.documentElement.style.setProperty("--fond", m.dark ? "#15161c" : "#f3f4f9");
     document.documentElement.style.setProperty("--texte", m.dark ? "#ecedf4" : "#1a1d2b");
+    document.documentElement.style.setProperty("--carte", m.dark ? "#22242e" : "#ffffff");
+    document.documentElement.style.setProperty("--bord", m.dark ? "#363948" : "#e1e4ee");
+    document.documentElement.style.setProperty("--survol", m.dark ? "#2f3240" : "#e8ebf6");
+    document.documentElement.style.setProperty("--accent", m.dark ? "#9d9dff" : "#5b5bd6");
     if (etat.hover >= 0 && !zone(etat.hover)) etat.hover = -1;
     dessiner();
-    majBulle();
-  }
+    if (!menuOuvert()) majBulle();
+  },
+  menuLangues(m) { ouvrirMenu(m); }
 };
 
 canvas.focus();

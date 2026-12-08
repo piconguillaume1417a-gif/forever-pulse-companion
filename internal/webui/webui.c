@@ -133,6 +133,30 @@ void fpc_resize(FpcView *v, int width, int height)
 		gtk_window_resize(GTK_WINDOW(v->window), width, height);
 }
 
+/* Hauteur de l'espace de travail de l'écran de la fenêtre (pixels logiques,
+   barres du bureau déduites) ; 0 si GDK ne la connaît pas. */
+int fpc_workarea_height(FpcView *v)
+{
+	if (v == NULL || v->window == NULL)
+		return 0;
+	GdkDisplay *display = gtk_widget_get_display(v->window);
+	if (display == NULL)
+		return 0;
+	GdkMonitor *monitor = NULL;
+	GdkWindow *gw = gtk_widget_get_window(v->window);
+	if (gw != NULL)
+		monitor = gdk_display_get_monitor_at_window(display, gw);
+	if (monitor == NULL)
+		monitor = gdk_display_get_primary_monitor(display);
+	if (monitor == NULL && gdk_display_get_n_monitors(display) > 0)
+		monitor = gdk_display_get_monitor(display, 0);
+	if (monitor == NULL)
+		return 0;
+	GdkRectangle area;
+	gdk_monitor_get_workarea(monitor, &area);
+	return area.height;
+}
+
 void fpc_run(FpcView *v)
 {
 	(void)v;
