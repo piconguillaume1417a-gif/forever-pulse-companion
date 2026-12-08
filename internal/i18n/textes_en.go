@@ -124,7 +124,8 @@ var en = map[string]string{
 	"menu.update":     "Restart to update (%s)",
 
 	// Réglages
-	"autostart.fail": "Could not change the setting: %s",
+	"autostart.fail":   "Could not change the setting: %s",
+	"autostart.unsafe": "the program is in a temporary folder or one other accounts can change. Move it to a folder of your own (for example ~/.local/bin), then try again.",
 
 	// Effacer
 	"wipe.confirm": "Clear local data?\n\nThe upload queue (including batches not sent yet), the tally of observed characters and the list of files already read will be deleted from this PC.\n\nThe token, the settings and the data the website already received are kept.",

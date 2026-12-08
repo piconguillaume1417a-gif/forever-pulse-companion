@@ -125,7 +125,8 @@ var ptBR = map[string]string{
 	"menu.update":     "Reiniciar para atualizar (%s)",
 
 	// Réglages
-	"autostart.fail": "Não foi possível alterar a configuração: %s",
+	"autostart.fail":   "Não foi possível alterar a configuração: %s",
+	"autostart.unsafe": "o programa está em uma pasta temporária ou que outras contas podem alterar. Mova-o para uma pasta sua (por exemplo ~/.local/bin) e tente novamente.",
 
 	// Effacer
 	"wipe.confirm": "Apagar os dados locais?\n\nA fila de envio (incluindo os lotes ainda não enviados), a contagem acumulada de personagens observados e a lista de arquivos já lidos serão apagadas deste PC.\n\nO token, as configurações e os dados que o site já recebeu são mantidos.",

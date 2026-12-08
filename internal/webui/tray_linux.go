@@ -5,7 +5,6 @@ package webui
 import (
 	"fmt"
 	"os"
-	"os/exec"
 	"sync"
 
 	"github.com/godbus/dbus/v5"
@@ -187,14 +186,7 @@ func (t *Tray) Refresh() {
 	_ = conn.Emit("/MenuBar", "com.canonical.dbusmenu.LayoutUpdated", rev, int32(0))
 }
 
-func (t *Tray) Notify(title, text string, warn bool) {
-	args := []string{"-a", AppName}
-	if warn {
-		args = append(args, "-u", "critical")
-	}
-	args = append(args, title, text)
-	go func() { _ = exec.Command("notify-send", args...).Run() }()
-}
+func (t *Tray) Notify(title, text string, warn bool) { notifier(title, text, warn) }
 
 func (t *Tray) open() {
 	if t.OnOpen != nil {

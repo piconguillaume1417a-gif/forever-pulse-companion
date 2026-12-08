@@ -49,6 +49,10 @@ type Window struct {
 	dark   bool
 	view   *C.FpcView
 	logo   string
+	// fini est fermé quand la boucle GTK s'arrête : un callMain en attente
+	// ne bloque plus pour toujours.
+	fini     chan struct{}
+	finiOnce sync.Once
 
 	OnCommand func(id int)
 	OnToggle  func(checked bool)
@@ -74,6 +78,7 @@ func NewWindow() *Window {
 		inter:  vue.Interaction{Survol: -1, Appui: -1, Focus: -1},
 		dark:   dark,
 		logo:   logo,
+		fini:   make(chan struct{}),
 	}
 }
 
@@ -149,13 +154,20 @@ func (w *Window) Run(hidden bool, ready func()) error {
 		actif = nil
 	}
 	actifMu.Unlock()
+	if w.fini != nil {
+		w.finiOnce.Do(func() { close(w.fini) })
+	}
 	return nil
 }
 
+// Quit arrête la boucle GTK depuis n'importe quel fil : gtk_main_quit est
+// toujours appelé sur le fil principal.
 func (w *Window) Quit() {
-	if p := w.pointeur(); p != nil {
-		C.fpc_quit(p)
-	}
+	w.callAsync(func() {
+		if p := w.pointeur(); p != nil {
+			C.fpc_quit(p)
+		}
+	})
 }
 
 func (w *Window) PostShow() { w.callAsync(func() { C.fpc_present(w.pointeur()) }) }
@@ -255,19 +267,21 @@ func (w *Window) eval(js string) {
 }
 
 func (w *Window) callAsync(f func()) {
-	dispatch(f)
+	_ = dispatch(f)
 }
 
-func dispatch(f func()) {
+// dispatch confie f au fil GTK ; faux si aucune fenêtre ne tourne (f n'est
+// alors jamais appelée).
+func dispatch(f func()) bool {
 	actifMu.Lock()
 	w := actif
 	actifMu.Unlock()
 	if w == nil {
-		return
+		return false
 	}
 	p := w.pointeur()
 	if p == nil {
-		return
+		return false
 	}
 	dispMu.Lock()
 	dispID++
@@ -275,12 +289,20 @@ func dispatch(f func()) {
 	dispFns[id] = f
 	dispMu.Unlock()
 	C.fpc_dispatch(p, C.guint64(id))
+	return true
 }
 
+// callMain exécute f sur le fil GTK et attend sa fin, sauf si la boucle est
+// déjà arrêtée ou s'arrête avant d'avoir exécuté f.
 func (w *Window) callMain(f func()) {
 	done := make(chan struct{})
-	dispatch(func() { f(); close(done) })
-	<-done
+	if !dispatch(func() { f(); close(done) }) {
+		return
+	}
+	select {
+	case <-done:
+	case <-w.fini:
+	}
 }
 
 func (w *Window) inactif(id int) bool {
@@ -443,14 +465,7 @@ func (w *Window) Info(text string) {
 	w.callMain(func() { C.fpc_info(w.pointeur(), t) })
 }
 
-func (w *Window) Notify(title, text string, warn bool) {
-	args := []string{"-a", AppName}
-	if warn {
-		args = append(args, "-u", "critical")
-	}
-	args = append(args, title, text)
-	go func() { _ = exec.Command("notify-send", args...).Run() }()
-}
+func (w *Window) Notify(title, text string, warn bool) { notifier(title, text, warn) }
 
 // Open ouvre un fichier ou une adresse avec l'application par défaut.
 func Open(target string) { go func() { _ = exec.Command("xdg-open", target).Run() }() }
@@ -484,52 +499,6 @@ func editeurTerminal(target string) (string, []string, bool) {
 		return "", nil, false
 	}
 	return terminal, append(strings.Fields(editeur), target), true
-}
-
-func autostartPath() (string, error) {
-	base := os.Getenv("XDG_CONFIG_HOME")
-	if base == "" {
-		home, err := os.UserHomeDir()
-		if err != nil {
-			return "", err
-		}
-		base = filepath.Join(home, ".config")
-	}
-	return filepath.Join(base, "autostart", "forever-pulse-companion.desktop"), nil
-}
-
-func StartWithWindows(on bool) error {
-	p, err := autostartPath()
-	if err != nil {
-		return err
-	}
-	if !on {
-		if err := os.Remove(p); err != nil && !os.IsNotExist(err) {
-			return err
-		}
-		return nil
-	}
-	exe, err := os.Executable()
-	if err != nil {
-		return err
-	}
-	exe, _ = filepath.Abs(exe)
-	if err := os.MkdirAll(filepath.Dir(p), 0o700); err != nil {
-		return err
-	}
-	contenu := "[Desktop Entry]\nType=Application\nName=" + AppName +
-		"\nComment=Forever Pulse Companion\nExec=\"" + strings.ReplaceAll(exe, "\"", "\\\"") + "\" --tray\n" +
-		"Terminal=false\nX-GNOME-Autostart-enabled=true\n"
-	return os.WriteFile(p, []byte(contenu), 0o600)
-}
-
-func StartsWithWindows() bool {
-	p, err := autostartPath()
-	if err != nil {
-		return false
-	}
-	_, err = os.Stat(p)
-	return err == nil
 }
 
 // DossiersBattleNet cherche WoW sous Wine, Steam/Proton et les dossiers usuels.

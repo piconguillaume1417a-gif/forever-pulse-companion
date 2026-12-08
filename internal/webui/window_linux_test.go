@@ -3,6 +3,7 @@
 package webui
 
 import (
+	"errors"
 	"os"
 	"path/filepath"
 	"strings"
@@ -58,6 +59,13 @@ func TestDossiersBattleNetWine(t *testing.T) {
 func TestAutostart(t *testing.T) {
 	cfg := t.TempDir()
 	t.Setenv("XDG_CONFIG_HOME", cfg)
+	// Un programme installé par le système : dossiers à root, non modifiables.
+	sur, err := filepath.EvalSymlinks("/usr/bin/env")
+	if err != nil {
+		t.Skip("pas de /usr/bin/env")
+	}
+	defer func(f func() (string, error)) { executable = f }(executable)
+	executable = func() (string, error) { return sur, nil }
 	if StartsWithWindows() {
 		t.Fatal("autostart présent avant activation")
 	}
@@ -69,8 +77,11 @@ func TestAutostart(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !strings.Contains(string(b), "--tray") {
+	if !strings.Contains(string(b), "Exec=\""+sur+"\" --tray\n") {
 		t.Fatalf("autostart sans --tray :\n%s", b)
+	}
+	if fi, err := os.Stat(p); err != nil || fi.Mode().Perm() != 0o600 {
+		t.Fatalf("droits de l'entrée : %v %v", fi.Mode(), err)
 	}
 	if !StartsWithWindows() {
 		t.Fatal("autostart non détecté")
@@ -80,6 +91,102 @@ func TestAutostart(t *testing.T) {
 	}
 	if StartsWithWindows() {
 		t.Fatal("autostart encore présent")
+	}
+}
+
+// Un programme lancé depuis un dossier temporaire ou partagé n'est jamais inscrit
+// au lancement de session : un autre compte pourrait le remplacer.
+func TestAutostartRefuseDossierTemporaire(t *testing.T) {
+	cfg := t.TempDir()
+	t.Setenv("XDG_CONFIG_HOME", cfg)
+	exe := filepath.Join(t.TempDir(), "forever-pulse-companion")
+	if err := os.WriteFile(exe, []byte("#!/bin/sh\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	defer func(f func() (string, error)) { executable = f }(executable)
+	executable = func() (string, error) { return exe, nil }
+	if err := StartWithWindows(true); err == nil {
+		t.Fatal("programme temporaire inscrit au démarrage")
+	}
+	if StartsWithWindows() {
+		t.Fatal("entrée d'autostart créée malgré le refus")
+	}
+}
+
+func TestAutostartXDGRelatif(t *testing.T) {
+	t.Setenv("XDG_CONFIG_HOME", "relatif/config")
+	if _, err := autostartPath(); err == nil {
+		t.Fatal("XDG_CONFIG_HOME relatif accepté")
+	}
+}
+
+func TestCheminSur(t *testing.T) {
+	uid, gid := os.Getuid(), os.Getgid()
+	if sur, err := filepath.EvalSymlinks("/usr/bin/env"); err == nil {
+		if err := cheminSur(sur, uid, gid, dossiersTemporaires()); err != nil {
+			t.Fatalf("%s refusé : %v", sur, err)
+		}
+	}
+	for _, p := range []string{"relatif/prog", "/usr/bin/../bin/env", "/usr/bin/a\nb"} {
+		if err := cheminSur(p, uid, gid, nil); !errors.Is(err, errDossierNonSur) {
+			t.Errorf("%q : %v", p, err)
+		}
+	}
+	base := t.TempDir()
+	dir := filepath.Join(base, "partage")
+	if err := os.Mkdir(dir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	exe := filepath.Join(dir, "prog")
+	if err := os.WriteFile(exe, nil, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := cheminSur(exe, uid, gid, []string{base}); !errors.Is(err, errDossierNonSur) {
+		t.Fatalf("dossier temporaire accepté : %v", err)
+	}
+	if err := os.Chmod(dir, 0o777); err != nil {
+		t.Fatal(err)
+	}
+	err := cheminSur(exe, uid, gid, nil)
+	if !errors.Is(err, errDossierNonSur) || !strings.Contains(err.Error(), dir) {
+		t.Fatalf("dossier modifiable par tous accepté : %v", err)
+	}
+	if err := os.Chmod(dir, 0o770); err != nil {
+		t.Fatal(err)
+	}
+	err = cheminSur(exe, uid, gid+1, nil)
+	if !errors.Is(err, errDossierNonSur) || !strings.Contains(err.Error(), dir) {
+		t.Fatalf("dossier modifiable par un autre groupe accepté : %v", err)
+	}
+	if err := os.Chmod(dir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chmod(exe, 0o757); err != nil {
+		t.Fatal(err)
+	}
+	err = cheminSur(exe, uid, gid, nil)
+	if !errors.Is(err, errDossierNonSur) || !strings.Contains(err.Error(), exe) {
+		t.Fatalf("programme modifiable par tous accepté : %v", err)
+	}
+}
+
+func TestArgumentExec(t *testing.T) {
+	cas := map[string]string{
+		"/home/a/bin/prog":   `"/home/a/bin/prog"`,
+		"/home/a b/prog":     `"/home/a b/prog"`,
+		"/home/a\"b/p$x%y`z": "\"/home/a\\\\\"b/p\\\\$x%%y\\\\`z\"",
+		`/home/a\b`:          `"/home/a\\\\b"`,
+	}
+	for in, want := range cas {
+		if got := argumentExec(in); got != want {
+			t.Errorf("argumentExec(%q) = %s, attendu %s", in, got, want)
+		}
+	}
+}
+
+func TestSansBalises(t *testing.T) {
+	if got := sansBalises(`<a href="x">1 & 2</a>`); got != `&lt;a href="x"&gt;1 &amp; 2&lt;/a&gt;` {
+		t.Fatalf("sansBalises = %s", got)
 	}
 }
 

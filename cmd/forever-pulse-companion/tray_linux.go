@@ -47,6 +47,11 @@ func runTray(dataDir string, hidden bool, apresMaj int) error {
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return err
 	}
+	// Jeton de secours, base, journal et socket d'instance y vivent : le dossier
+	// doit appartenir à l'utilisateur et rester fermé aux autres comptes.
+	if err := secret.DossierPrive(dir); err != nil {
+		return err
+	}
 	unique, arreter, err := verrouInstance(dir)
 	if err != nil {
 		return err
@@ -77,11 +82,15 @@ func runTray(dataDir string, hidden bool, apresMaj int) error {
 	}
 	vault := secret.ForContext(dir, cfg.SiteURL, false)
 	a.Token, a.SaveToken = vault.Get, vault.Set
-	_ = webui.StartWithWindows(cfg.StartWithWindows)
+	// Garde l'entrée de connexion fidèle au réglage et au chemin actuel du
+	// programme ; un dossier non sûr est refusé (journal) et l'ancienne entrée reste.
+	if err := webui.StartWithWindows(cfg.StartWithWindows); err != nil {
+		log.Printf("lancer à la connexion : %v", err)
+	}
 
 	if actuel := watch.Examine(cfg.WowDir); actuel != watch.DossierPret {
 		candidats := webui.DossiersBattleNet()
-		if d := watch.Detecte(candidats); d != "" && !strings.EqualFold(d, cfg.WowDir) &&
+		if d := watch.Detecte(candidats); d != "" && d != cfg.WowDir &&
 			(watch.Examine(d) == watch.DossierPret || actuel == watch.DossierAbsent) {
 			log.Printf("dossier du jeu détecté : %s (au lieu de %s)", d, cfg.WowDir)
 			cfg.WowDir = d
@@ -245,7 +254,7 @@ func runTray(dataDir string, hidden bool, apresMaj int) error {
 			!w.Confirm(i18n.T("dir.confirm", d, i18n.T("dir.confirmwhy")), i18n.T("dir.keep")) {
 			return
 		}
-		if strings.EqualFold(d, dossier()) {
+		if d == dossier() {
 			refresh()
 			return
 		}

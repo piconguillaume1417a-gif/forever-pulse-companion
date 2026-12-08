@@ -126,7 +126,8 @@ var ko = map[string]string{
 	"menu.update":     "다시 시작하여 업데이트(%s)",
 
 	// Réglages
-	"autostart.fail": "설정을 변경할 수 없습니다: %s",
+	"autostart.fail":   "설정을 변경할 수 없습니다: %s",
+	"autostart.unsafe": "프로그램이 임시 폴더나 다른 계정이 수정할 수 있는 폴더에 있습니다. 본인 폴더(예: ~/.local/bin)로 옮긴 뒤 다시 시도하세요.",
 
 	// Effacer
 	"wipe.confirm": "로컬 데이터를 삭제하시겠습니까?\n\n전송 대기열(아직 전송하지 않은 묶음 포함), 관측된 캐릭터 누적 집계, 이미 읽은 파일 목록이 이 PC에서 삭제됩니다.\n\n토큰, 설정, 사이트가 이미 받은 데이터는 유지됩니다.",

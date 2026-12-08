@@ -125,7 +125,8 @@ var it = map[string]string{
 	"menu.update":     "Riavvia per aggiornare (%s)",
 
 	// Réglages
-	"autostart.fail": "Impossibile modificare l’impostazione: %s",
+	"autostart.fail":   "Impossibile modificare l’impostazione: %s",
+	"autostart.unsafe": "il programma si trova in una cartella temporanea o modificabile da altri account. Spostalo in una cartella tua (per esempio ~/.local/bin), poi riprova.",
 
 	// Effacer
 	"wipe.confirm": "Cancellare i dati locali?\n\nLa coda di invio (compresi i lotti non ancora inviati), il conteggio dei personaggi osservati e l’elenco dei file già letti verranno eliminati da questo PC.\n\nIl token, le impostazioni e i dati già ricevuti dal sito vengono conservati.",
