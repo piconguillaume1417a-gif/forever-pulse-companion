@@ -67,3 +67,41 @@ jobs:
       # setup around the signed exe, then sign both (SignPath deep signing), with
       # signpath/github-action-submit-signing-request (organization id and API token
       # stored as repository secrets).
+
+  linux:
+    # Linux : fenêtre WebKitGTK et icône StatusNotifierItem (cgo, Linux seulement).
+    # Le job Windows ci-dessus reste en CGO_ENABLED=0 et inchangé.
+    runs-on: ubuntu-24.04
+    env:
+      CGO_ENABLED: '1'
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version: '1.24.13'
+          cache: false
+      - name: Install GTK 3 and WebKitGTK 4.1
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends gcc pkg-config libgtk-3-dev libwebkit2gtk-4.1-dev
+      - name: Vet
+        run: go vet ./...
+      - name: Test
+        run: go test ./... -count=1
+      - name: Build companion
+        run: |
+          v=$(sed -n 's/.*Version = "\([^"]*\)".*/\1/p' internal/app/app.go | head -1)
+          mkdir -p dist/forever-pulse-companion
+          go build -trimpath -buildvcs=false -ldflags "-s -w" -o dist/forever-pulse-companion/forever-pulse-companion ./cmd/forever-pulse-companion
+          got=$(dist/forever-pulse-companion/forever-pulse-companion --version | tr -d '\r\n')
+          if [ "$got" != "$v" ]; then echo "version $got, expected $v"; exit 1; fi
+          ldd dist/forever-pulse-companion/forever-pulse-companion | grep -E 'webkit2gtk-4\.1|gtk-3'
+          cp docs/LINUX.md dist/forever-pulse-companion/
+          tar -C dist -czf "dist/ForeverPulseCompanion-$v-linux-amd64.tar.gz" forever-pulse-companion
+      - name: Hashes
+        run: sha256sum dist/*.tar.gz dist/forever-pulse-companion/forever-pulse-companion
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ForeverPulseCompanion-linux-amd64
+          path: dist/*.tar.gz
+          if-no-files-found: error

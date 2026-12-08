@@ -99,31 +99,8 @@ go test ./...
 
 ## CI job
 
-The fork token used to push this branch lacked the GitHub `workflow` scope, so
-the Linux job is kept here instead of `.github/workflows/build.yml`. Add it
-under `jobs:` when the workflow scope is available:
-
-```yaml
-  linux:
-    runs-on: ubuntu-24.04
-    env:
-      CGO_ENABLED: '1'
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-go@v5
-        with:
-          go-version: '1.24.13'
-          cache: false
-      - name: Install WebKitGTK
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y gcc pkg-config libgtk-3-dev libwebkit2gtk-4.1-dev
-      - name: Vet
-        run: go vet ./...
-      - name: Test
-        run: go test ./... -count=1
-      - name: Build companion
-        run: |
-          mkdir -p dist
-          go build -trimpath -buildvcs=false -ldflags "-s -w" -o dist/forever-pulse-companion ./cmd/forever-pulse-companion
-```
+The `linux` job of `.github/workflows/build.yml` installs GTK 3 and WebKitGTK 4.1
+on `ubuntu-24.04`, runs `go vet` and `go test`, builds the companion with cgo,
+checks `--version` and the WebKitGTK link, and uploads
+`ForeverPulseCompanion-<version>-linux-amd64.tar.gz` (the binary and this file).
+The Windows job is unchanged and still builds with `CGO_ENABLED=0`.

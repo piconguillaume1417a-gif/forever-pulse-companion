@@ -104,3 +104,38 @@ func TestSetEtatPreservesStartAtLogin(t *testing.T) {
 		t.Fatal("SetEtat a effacé « lancer à la connexion »")
 	}
 }
+
+// rc.18 : la liste dépliée des périmètres est un état de la fenêtre, gardé d'une
+// mise à jour du moteur à l'autre ; le défilement reste borné à la liste.
+func TestListePorteesGardeeEtBornee(t *testing.T) {
+	w := NewWindow()
+	ps := make([]vue.Portee, 12)
+	w.SetEtat(vue.Modele{Portees: ps})
+	w.publish() // sans fenêtre : calcule seulement les zones (dont « Autres »)
+	w.activate(vue.Autres)
+	w.mu.Lock()
+	w.limiterListe(600) // petit écran : la liste dépliée défile
+	max := w.modele.PorteesMax
+	w.mu.Unlock()
+	if max <= 0 {
+		t.Fatalf("PorteesMax = %d", max)
+	}
+	w.defiler(100)
+	w.SetEtat(vue.Modele{Portees: ps, Version: "2"})
+	w.mu.Lock()
+	m := w.modele
+	w.mu.Unlock()
+	if !m.PorteesOuvertes || m.PorteesMax != max {
+		t.Fatalf("état de la liste perdu : %+v", m)
+	}
+	if want := m.DefilerPortees(0); m.PorteesDebut != want || m.PorteesDebut == 0 {
+		t.Fatalf("PorteesDebut = %d, borne %d", m.PorteesDebut, want)
+	}
+	w.activate(vue.Autres)
+	w.mu.Lock()
+	ouvert, debut := w.modele.PorteesOuvertes, w.modele.PorteesDebut
+	w.mu.Unlock()
+	if ouvert || debut != 0 {
+		t.Fatalf("repli : ouvert=%t debut=%d", ouvert, debut)
+	}
+}
